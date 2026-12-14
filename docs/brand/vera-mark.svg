@@ -1,6 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96" role="img" aria-label="VERA">
   <!-- The VERA mark: a record (the box) with its corner open, and a verification tick that leaves through it.
-       Proof is what gets out of the box. Ink #16181D, proof green #12805C. -->
-  <path d="M14 2.5 H5.5 A3 3 0 0 0 2.5 5.5 V18.5 A3 3 0 0 0 5.5 21.5 H18.5 A3 3 0 0 0 21.5 18.5 V10" fill="none" stroke="#16181D" stroke-width="1.6" stroke-linecap="round"/>
-  <path d="M6.5 12 L10.5 16.5 L21.5 3.5" fill="none" stroke="#12805C" stroke-width="2.2" stroke-linecap="square"/>
+       Proof is what gets out of the box. Ink #111318 (light) or #E5E7EB (dark); tick blue #1D4ED8 / #6B9BFF. -->
+  <style>
+    .box{stroke:#111318}.tick{stroke:#1D4ED8}
+    @media (prefers-color-scheme:dark){.box{stroke:#E5E7EB}.tick{stroke:#6B9BFF}}
+  </style>
+  <path class="box" d="M14 2.5 H5.5 A3 3 0 0 0 2.5 5.5 V18.5 A3 3 0 0 0 5.5 21.5 H18.5 A3 3 0 0 0 21.5 18.5 V10" fill="none" stroke-width="1.6" stroke-linecap="round"/>
+  <path class="tick" d="M6.5 12 L10.5 16.5 L21.5 3.5" fill="none" stroke-width="2.2" stroke-linecap="square"/>
 </svg>

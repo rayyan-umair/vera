@@ -4,7 +4,7 @@ VERA reads permissions and security logs; it never changes them. Reports of secu
 
 ## Reporting a vulnerability
 
-Use GitHub's private vulnerability reporting: the repository's **Security** tab, then **Report a vulnerability**.
+Use GitHub's private vulnerability reporting: the repository's **Security** tab, then **Report a vulnerability**. If the repository is private to you or that button is not there, email **rayyanxumair@gmail.com** with the subject *VERA security*. Do not open a public issue.
 Please do not open a public issue. You will get an acknowledgement within 5 working days.
 
 ## Supported versions

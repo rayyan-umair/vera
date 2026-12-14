@@ -1,175 +1,192 @@
-<p align="left"><img src="docs/brand/vera-icon-256.png" width="72" alt="VERA mark: a record with its corner open and a tick leaving through it"></p>
+<!--
+  VERA - Documentation
+  README.md - Project overview
 
-# VERA · Verified Entitlement Review & Assurance
+  Author  : Rayyan Umair
+  Date    : 2026-12-11
+  Purpose : What VERA is, how it is built, and how to run it.
+  Updated : 2026-12-14 - Personal repository; screenshots of the demo; status moved to docs/STATUS.md.
+  Updated : 2026-12-13 - The setup wizard; integrations; AI providers; .NET 10.
+  Contact : rayyanxumair@gmail.com
+  GitHub  : github.com/rayyan-umair/vera
+-->
 
-**Who has access, why, and can we prove it was fixed?**
+<img src="docs/brand/vera-mark.svg" width="72" alt="VERA logo: a record with its corner open and a tick leaving through it">
 
-VERA is a read-only access audit tool for **Windows and Linux**. It collects permissions on folders, files and shares, explains who can reach what and why, surfaces hidden and risky items, rates each problem against ISO 27001 controls, tracks it through remediation, and marks it **Verified** only when a re-scan re-reads the target and the condition is gone. Its output is the evidence an auditor asks for.
+# VERA
 
-```
-$ vera access --account john --path /srv/finance/payroll
-john on /srv/finance/payroll (Linux)
+**Verified Entitlement Review & Assurance. Who has access, why, and proof that each fix worked.**
 
-  ✓ Read      Group entry group:finance:rwx grants read (r)
-              john → supplementary group finance → entry group:finance:rwx → masked to r-x
-  ✗ Write     Group entry group:finance:rwx would grant write and search (wx), but the mask r-x removes it; other is not consulted
-```
+VERA is a read-only access audit tool for **Windows and Linux**. It reads the permissions on folders, files and shares, works out who can actually reach what and explains why, and finds the hidden and risky items an attacker would look for first.
 
-Or just ask:
+Each problem is rated against ISO 27001 and CIS controls and tracked through remediation. It is marked **Verified** only when a fresh scan re-reads the target and the condition is gone. Marking a ticket closed is not proof; the next scan is.
+
+The result is the evidence an auditor asks for, sealed so that anyone can check it was not changed afterwards.
 
 ```
 $ vera ask can jhon write payroll
-Understood: Can john create files in /srv/finance/payroll?  (“jhon” → john)
+Understood: Can john create files in /srv/finance/payroll?  ("jhon" → john)
 No. john cannot create files in /srv/finance/payroll.
   ✓ Read   ✗ Write   ✓ Execute   ✗ Delete   ✗ ChangePermissions   ✗ TakeOwnership
+  john → supplementary group finance → entry group:finance:rwx → masked to r-x
 ```
 
-## What is in this repository
+---
 
-| Area | Status | Where |
-| --- | --- | --- |
-| Core model, both access engines, 23 rules, scoring, lifecycle, diff, Discovery | Built and tested (Linux) | `src/Vera.Core`, `src/Vera.Engine` |
-| Ask: plain-language questions (can X do Y, who can, what can X, what changed, findings, root, hidden files), typo-tolerant, answered by the engines with the why-chain | Built and tested; no model, no network | `src/Vera.Engine/Ask.cs`, `vera ask` |
-| Linux collector (statx, POSIX ACLs, capabilities, attributes, NSS, shadow, sudoers, SSH keys, mounts, Samba, NFS, packages) | Built, tested against the live kernel | `src/Vera.Collect.Linux` |
-| Windows collector (descriptors, SACLs in backup mode, streams, shares, users and groups, audit policy) | Built; compiles everywhere; **not yet run on a Windows machine** | `src/Vera.Collect.Windows` |
-| Windows descriptor parser (SDDL and binary) | Built and tested on Linux; pure C# | `src/Vera.Collect.Windows/Sddl.cs` |
-| Timeline: auditd, auth log, journald, wtmp, Windows Security log | Parsers tested; Linux reader run live; Windows reader not yet run on Windows | `src/Vera.Timeline` |
-| Scan bundle (hashed, optionally signed) and SQLite store | Built and tested | `src/Vera.Bundle`, `src/Vera.Data` |
-| Reports and sealed evidence pack | Built and tested | `src/Vera.Reports` |
-| Command line (`vera`) | Built; runs the whole demo | `src/Vera.Cli` |
-| Optional AI explanations with redaction: Anthropic, OpenAI, Azure OpenAI, self-hosted | Built; request shapes and redaction tested against a local stand-in server; no call made to a real provider | `src/Vera.Ai`, `vera explain` |
-| Setup wizard, settings file, secret store, unattended setup, schedules | Built; wizard walked end to end in a browser on Linux; Windows DPAPI and Task Scheduler paths compile but **not yet run on Windows** | `src/Vera.Setup`, `vera setup` |
-| Integrations: Slack, Teams, email, webhook, Splunk HEC, syslog, Jira, ServiceNow | Built; payloads, signatures, auth headers and routing tested against local stand-in servers; not yet sent to the real services | `src/Vera.Integrations`, `vera notify` |
-| Desktop app (Avalonia, Windows and Linux), with Ask bar (Ctrl+K), light/dark, page transitions | Source complete, view models compile against the engine; **XAML not compiled here** (needs nuget.org) | `src/Vera.App` |
-| Demo site: dashboard, risk matrix, command palette, Ask, findings, explorer, setup wizard | Built from the run's real output; its question parser is a port checked against the C# one | `demo/site/` |
-| Linux lab, Windows lab, end-to-end demo | Linux lab run live; Windows lab as scripts and as a fixture | `lab/` |
+## What it does
 
-## Numbers from the build machine
+| Area | What you get |
+| --- | --- |
+| **Effective access** | Two access engines, one for Windows (descriptors, inheritance, deny entries, share and NTFS together) and one for Linux (modes, POSIX ACLs and masks, sticky bits, capabilities, sudo, SSH keys). Every answer comes with its *why-chain*: the account, the groups, the entry that decided it. The Linux engine has been checked against the kernel itself 11,112 times with no disagreement. |
+| **Collectors** | Linux: `statx`, POSIX ACLs, extended attributes, capabilities, users and groups, shadow, sudoers, SSH keys, mounts, Samba and NFS shares, packages. Windows: security descriptors and audit settings (SACLs) in backup mode, alternate data streams, shares, local users and groups, audit policy. Remote Linux hosts are scanned over SSH with nothing installed. |
+| **Findings** | 23 rules, from world-writable folders and readable restricted data to hidden executables, second root accounts, unsafe SSH keys and inadequate auditing. Each is scored as impact (the data's classification) × likelihood, raised once at its cause, and mapped to ISO 27001:2022 and CIS v8 controls. |
+| **Verification** | A lifecycle where only VERA sets *Verified*, *Verification failed* or *Reopened*. People plan fixes, mark them done, accept a risk with an expiry, or record an access review. The next scan decides. Unreadable never counts as fixed. |
+| **Ask** | Plain-language questions (*can john write payroll*, *who can become root*, *what changed in /srv/hr*, *hidden files in /tmp*), typo-tolerant, answered by the engines with the reasoning shown. No AI model and no network call. |
+| **Discovery** | Saved hunts for hidden, set-uid, capability-bearing and out-of-place files, each shown next to the shell command it replaces. |
+| **Timeline** | auditd, journald, the auth log, login history and the Windows Security log, merged with what changed between scans. It also reports what was never recorded, so a gap in logging isn't mistaken for "nothing happened". |
+| **Evidence** | Scan bundles hashed and signed (ECDSA P-256) at collection. Evidence packs hold the reports, the original bundles and a `SHA256SUMS`. A checksum file and one public key are enough to verify a pack, without VERA. |
+| **Setup wizard** | Eleven steps in the browser: organisation, storage, what to scan, sensitive folders and their owners, access policy, AI, integrations, signing and a schedule. Each field is checked as you type, connections are tested live, and nothing changes until **Apply**. The answers export as a file for unattended setup on other machines. |
+| **Integrations** | Slack, Microsoft Teams, email, signed webhooks, Splunk HEC, syslog (UDP, TCP or TLS) for any SIEM, and tickets in Jira and ServiceNow, routed by rating. Through the machine's proxy or one you name. |
+| **AI** | Anthropic, OpenAI, Azure OpenAI or a self-hosted OpenAI-compatible model (Ollama, LM Studio, vLLM, LiteLLM). Off by default, and it only explains: names, hosts, paths, SIDs and addresses are replaced by placeholders before anything leaves the machine. |
+| **Interfaces** | The `vera` command line, a desktop app for Windows and Linux (Avalonia) with a question bar on Ctrl+K, and a self-contained demo site built from a real lab run. |
 
-Measured on the Ubuntu 24.04 VM VERA was built on (2 vCPU), with the Linux lab seeded:
+---
 
-- **68 tests pass**, 1 skipped (the Windows Authz test, which runs on Windows CI).
-- **11,112 access checks against the Linux kernel, 0 disagreements.** Random trees of modes, owners, POSIX ACLs, masks and sticky bits are built on disk, collected, evaluated by VERA, and compared with `access(2)` run as real accounts.
-- **Full root file system: about 320,000 objects collected in 2–3 s warm**, and a complete `vera scan` (collect, sign-ready bundle, database, 21 rules) in **under 6 s**. They share **84 unique permission sets**, which is why VERA stores each set once.
-- **`vera ask` answers in 1–30 ms** once the scan is loaded (the interactive `vera ask` keeps it loaded).
+## The interface
 
-### Where the time went, and what changed (v0.3.0 → this build)
+The design language is a printed audit report, not a dashboard toy.
 
-Measured with `VERA_PROFILE=1`, which prints each stage's time and memory.
+- **Black, grey and one blue.** Red and amber appear only when something needs attention: a critical or high finding, a fix a re-scan rejected, a failed readiness check. If a screen is mostly colour, something is wrong with the screen.
+- **Report structure.** Numbered executive points, figures with captions, and tables you could hand to an auditor as they are. Light and dark themes share one layout.
+- **Type.** IBM Plex Sans for everything, with tabular figures; IBM Plex Mono only for paths, permissions, SIDs, hashes and commands.
+- **Reasoning on screen.** Every yes or no shows the chain that produced it, and every fix shows the exact command, which VERA prints for a person to run but never runs itself.
 
-| Stage | Before | After | What changed |
-| --- | --- | --- | --- |
-| File system walk | 8.3 s, 5.3 GB allocated | 1.7 s, 0.31 GB | One `llistxattr` per object instead of 3–4 `lgetxattr` calls with a fresh 4 KB buffer each; permission sets cached by the kernel's raw bytes, so 320k objects build and hash ~80 sets, not 320k |
-| Snapshot hash | 0.85 s, 322 MB | 0.6 s, 25 MB | Streams each object straight to UTF-8; a test holds it byte-for-byte to the original definition |
-| Bundle + database | 2.4 s in sequence | ~1.9 s, side by side | Written in parallel; gzip `Fastest`; stack-bound SQLite text; compiled accessors instead of reflection |
-| Rules | 1.75 s, 985 MB | 0.7 s, 103 MB | Verdicts memoised per permission set; classification memoised per folder; baseline rule lists parsed once |
-| **Whole `vera scan`** | **21.3 s** | **5.8 s** | |
-- Every seeded problem on both labs produces exactly its finding, and every negative control produces none.
+![Access risk overview: executive summary, key figures, the impact-by-likelihood matrix and remediation by host](docs/screenshots/dashboard-light.png)
 
-The kernel comparison found one real-world subtlety the textbook algorithm misses: **when a POSIX ACL's mask is empty, Linux skips the ACL entirely and checks the plain mode bits.** A named-group member who is not in the owning group then gets the *other* permissions, not a denial. VERA models this (`PosixAccess.Match`), and the why-chain says so.
+![The findings register in the dark theme, with a finding's evidence, controls and fix command](docs/screenshots/findings-dark.png)
 
-## Quick start
+| | |
+| --- | --- |
+| ![A plain-language question with a typo, answered with the access chain and related findings](docs/screenshots/ask-light.png) | ![Effective access for one account and everyone who can get into a restricted folder](docs/screenshots/access-light.png) |
+| ![The activity timeline and the host's audit readiness](docs/screenshots/timeline-dark.png) | ![The setup wizard testing the AI provider](docs/screenshots/setup-ai-dark.png) |
 
-Requirements: the .NET 10 SDK (pinned by `global.json`). Everything except the desktop app builds **with no package sources at all**. SQLite comes from the operating system (`libsqlite3.so.0` on Linux, `winsqlite3.dll` on Windows 10 and later), and remote collection uses the system's OpenSSH client.
+![The setup wizard adding a Jira integration](docs/screenshots/setup-integrations-light.png)
+
+Try the demo with no install at all: serve `demo/site/` and open `index.html`, or open `demo/site/setup.html` for the setup wizard.
 
 ```bash
-# build, test and publish the CLI (live Linux tests need root and a seeded lab VM:
-#   sudo lab/linux/seed-lab.sh first; never on a machine you care about)
-build/build.sh                      # Linux     → out/vera-linux-x64/vera
-build/build.ps1                     # Windows   → out/vera-win-x64/vera.exe and the desktop app
-
-# set it up: organisation, what to scan, data owners, AI, integrations, schedule
-sudo vera setup                     # opens the setup wizard in your browser (Windows: elevated PowerShell)
-
-# scan this machine, classify, analyse
-sudo vera scan                      # collect + import + analyse, with the folders chosen in setup
-vera classify --path /srv/finance/payroll --level Restricted
-vera analyze
-vera findings
-vera finding F-0001
-vera access --account john --path /srv/finance/payroll
-vera discover --query hidden-in-temp
-vera timeline --path /srv/hr
-vera report --out evidence --sign vera-signing.pem
+cd demo/site && python3 -m http.server 8080      # then http://localhost:8080
 ```
 
-Remote Linux host, without installing anything there:
+The demo is the real output of a two-pass run on a Linux lab VM (`lab/run-demo.sh`), with a Windows lab joined as a fixture. Its question parser is a port of VERA's, checked against the original. In the setup wizard demo, answers are simulated and nothing is saved.
+
+---
+
+## Architecture at a glance
+
+```
+ Linux host ── vera collect ──┐                      ┌── Discovery (saved hunts, shell equivalents)
+                              ├─ .vbundle (hashed, ──┤
+ Windows host ── vera collect ┘   signed)    │       ├── Effective access (two engines) + why-chains
+                                             ▼       │
+                                SQLite (vera.db) ────┼── 23 rules → scores → findings register → lifecycle
+                                                     ├── Timeline (auditd, journald, auth, wtmp, Security log, diffs)
+                                                     ├── Reports + sealed evidence pack
+ settings.json + secret store ── vera setup          └── Notifications and tickets (Slack … ServiceNow), AI explanations
+```
+
+- **Collectors gather, the engine decides, the AI only explains.** Only the collectors are platform-specific. The engine is pure C# with no operating-system calls, so it is tested anywhere.
+- **Read-only.** The Linux collector reads metadata and opens a file only to read its first 4 bytes (to recognise executables), with `O_NOATIME`. The Windows collector asks only for read-control and system-security access. Neither writes anything but its bundle.
+- **No package dependencies** outside the desktop app. Everything else builds offline from the .NET 10 SDK; SQLite comes from the operating system.
+
+More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+---
+
+## Running it
+
+**Requirements:** the .NET 10 SDK (pinned by `global.json`). The desktop app also needs nuget.org for its UI framework. Scanning a whole system needs root on Linux and Administrator on Windows.
+
+```bash
+# 1. Build, test and publish
+build/build.sh                      # Linux   → out/vera-linux-x64/vera
+.\build\build.ps1                   # Windows → out\vera-win-x64\vera.exe and the desktop app
+
+# 2. Set it up: organisation, what to scan, data owners, AI, integrations, schedule
+sudo vera setup                     # opens the wizard in your browser (Windows: elevated PowerShell)
+
+# 3. Scan, then work the findings
+sudo vera scan                      # collect + import + analyse, with the folders chosen in setup
+vera findings
+vera finding F-0001
+vera ask who can read board
+vera access --account john --path /srv/finance/payroll
+vera report --out evidence          # signed with the key setup created
+```
+
+A remote Linux host, with nothing installed on it:
 
 ```bash
 vera remote --host auditor@server --sudo --root /srv --out server.vbundle
 vera import server.vbundle
 ```
 
-The collector is copied to a private temporary folder, run, and deleted; only the bundle comes back.
+The collector is copied to a private temporary folder, run, and deleted; only the bundle comes back. Setup can list such servers, so the scheduled scan collects them too.
 
-## Setup
+On Windows, open `out\vera-app-win-x64\VERA.exe` for the desktop app. On first run it offers the setup wizard.
 
-`vera setup` opens an eleven-step wizard in the browser on the same computer; the desktop app opens it from the gear button and on first run. Every field is named, explained and checked as you type, and nothing changes until **Apply** on the last step, which lists exactly what it will write. Connections to AI providers and integrations can be tested from the page.
+### Tests
 
-| Step | Collects |
+```bash
+dotnet run --project tests/Vera.Tests -c Release              # all
+dotnet run --project tests/Vera.Tests -c Release -- Setup      # names containing "Setup"
+```
+
+The full Linux suite needs root and a seeded lab VM (`sudo bash lab/linux/seed-lab.sh`). Run it only on a disposable machine: it creates users and deliberately weak permissions. Integration tests use throwaway servers on `127.0.0.1` and never contact a real service.
+
+`lab/run-demo.sh` runs the whole story end to end:
+1. Seed one problem per rule, plus negative controls.
+2. Scan, classify and analyse.
+3. Generate real audited activity.
+4. Plan fixes, accept one risk and record an access review.
+5. Fix most problems, and claim one fix that was never made.
+6. Scan again: VERA verifies the real fixes and rejects the fake one.
+7. Seal and verify the evidence pack.
+
+On Windows, `lab\windows\run-lab.ps1` does the same.
+
+CI (`.github/workflows/ci.yml`) runs on every push and pull request:
+- **Linux:** code style, the full suite including the kernel cross-check, and the Linux lab.
+- **Windows:** build, tests, and the desktop app.
+
+### Releases
+
+A tag `vX.Y.Z` builds self-contained programs for Linux and Windows (the CLI, and the desktop app with the CLI inside), writes `SHA256SUMS`, and signs it when a `RELEASE_SIGNING_KEY` secret is set. It then publishes a release page with the notes from `CHANGELOG.md`.
+
+A hyphenated tag such as `v0.4.0-rc.1` is published as a pre-release. The workflow refuses a tag that doesn't match the version in `Directory.Build.props`, or that has no section in the changelog.
+
+---
+
+## Documentation
+
+| Document | Covers |
 | --- | --- |
-| Organisation | Name, department, who prepares reports, contact, time zone |
-| Storage | Database, scan bundles and evidence folders, checked for room and rights |
-| What to scan | Folders on this computer, exclusions, depth, the activity timeline, and other Linux servers over SSH |
-| Data and owners | Classified folders (Public to Restricted) and their data owners; CSV import |
-| Access policy | Administrator groups, expected admin count, dormant-account days, review interval, service accounts |
-| AI assistant | Anthropic, OpenAI, Azure OpenAI or a self-hosted model; key; allowed uses; a live redaction preview |
-| Integrations | Slack, Teams, email, webhook, Splunk HEC, syslog, Jira, ServiceNow; routing by rating; proxy |
-| Reports | Name on reports, signing key (created if missing) |
-| Schedule | Daily, weekly or monthly scans as SYSTEM or root, optional evidence pack |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Projects, data flow, storage, the bundle format |
+| [RULES.md](docs/RULES.md) | The 23 rules, their scoring and the controls they map to |
+| [SETUP.md](docs/SETUP.md) | The setup wizard, settings and secrets, integrations, AI, unattended setup, schedules |
+| [LAB.md](docs/LAB.md) | The Linux and Windows labs and what each seeded problem proves |
+| [STATUS.md](docs/STATUS.md) | What has run where, measured performance, minimum rights, known limits |
+| [DECISIONS.md](docs/DECISIONS.md) | Design decisions and the reasons for them |
+| [BRAND.md](docs/BRAND.md) | Mark, type and colour |
+| [SECURITY.md](SECURITY.md) | Reporting a vulnerability; verifying a download |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Ground rules, workflow, style and tests |
 
-The answers go to one settings file (`%ProgramData%\VERA\settings.json` or `/etc/vera/settings.json` when elevated, the user's profile otherwise). Keys and passwords go to a separate secret store: DPAPI-encrypted on Windows, owner-only on Linux. The page is served only on `127.0.0.1`, needs the one-time token in its address, and checks the `Host` header, so other machines and other web pages cannot reach it. On a server without a desktop, forward the port: `ssh -L 8765:127.0.0.1:8765 you@server`, then `sudo vera setup --port 8765 --no-browser`.
+---
 
-For many machines, set up one, press **Export setup file**, and apply it elsewhere: `vera setup --apply vera-setup.json --secret ai.apiKey=…` (or `VERA_SECRET_AI_APIKEY` in the environment). Details: [docs/SETUP.md](docs/SETUP.md).
+## Licence
 
-## The demo, end to end
+Proprietary. © 2026 Rayyan Umair. All rights reserved. See [LICENSE](LICENSE).
 
-`lab/run-demo.sh` runs the whole story on a disposable Linux VM. It is the script that produced the demo page (`demo/site/`: serve the folder and open `index.html`) and the sample evidence pack:
+IBM Plex Sans and IBM Plex Mono are SIL OFL 1.1, fetched by `build/fetch-fonts.ps1` or `build/fetch-fonts.sh`. ISO 27001 control titles are paraphrased; buy the standard for the normative text.
 
-1. `lab/linux/seed-lab.sh` seeds one problem per Linux rule, plus negative controls.
-2. Pass 1: collect the whole root file system, import, classify, record an access review, analyse. The Windows lab joins as a fixture.
-3. `lab/linux/activity.sh` generates real audited activity: sarah tries `chmod` in `/srv/hr` (the kernel refuses), edits a file, and contractor1 runs vim through sudo.
-4. Owners plan fixes; one risk is accepted with an expiry date; the payroll owner removes oldtemp in an access review.
-5. `lab/linux/fix-lab.sh` applies most fixes. One finding is marked remediated without being fixed.
-6. Pass 2: VERA verifies the real fixes, fails the fake one, and verifies the access-review removal.
-7. A signed evidence pack is written and verified.
-
-## How it works
-
-```
- Linux host ── vera collect ──┐                      ┌── Discovery (saved queries, shell equivalents)
-                              ├─ .vbundle (hashed) ──┤
- Windows host ── vera collect ┘        │             ├── Effective access (two engines) + why-chains
-                                       ▼             │
-                                SQLite (vera.db) ────┼── 23 rules → scores → findings register → lifecycle
-                                                     ├── Timeline (auditd, journald, auth, wtmp, Security log, diffs)
-                                                     └── Reports + sealed evidence pack
-```
-
-- **Collectors gather, the engine decides, the AI only explains.** Collectors are the only platform-specific code. The engine is pure C# with no OS calls, so it is tested anywhere.
-- **Read-only.** The Linux collector reads metadata through `statx` and `lgetxattr` on paths, and opens a file only to read its first 4 bytes (to recognise executables), with `O_NOATIME` when root. The Windows collector asks only for read-control and system-security access. Neither writes anything but its bundle.
-- **Unreadable never means fixed.** A finding is Verified only when the re-scan re-read the target (or its parent, for removed objects) without errors.
-- **Findings are raised at the cause.** One world-writable folder with 200 subfolders is one finding with 200 affected objects.
-
-More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/RULES.md](docs/RULES.md) · [docs/LAB.md](docs/LAB.md) · [docs/BRAND.md](docs/BRAND.md) · [docs/DECISIONS.md](docs/DECISIONS.md)
-
-## Minimum rights
-
-| Task | Platform | Needs | Without it |
-| --- | --- | --- | --- |
-| Full file-system view | Linux | root (sudo) | Unreadable folders become scan errors |
-| Password and lock state (R12) | Linux | root, for `/etc/shadow` | R12 cannot evaluate those accounts |
-| Audit rules and logs (R13, R14, Timeline) | Linux | root | Recorded as cannot evaluate |
-| Locked folders and SACLs (R13) | Windows | Administrators; backup mode enables SeBackupPrivilege and SeSecurityPrivilege | Scan errors; R13 cannot evaluate |
-| Share ACLs, audit policy, Security log | Windows | Administrators | Recorded as errors |
-
-## Known limits
-
-- Effective access is a model, validated against the OS (the Linux kernel here; Windows Authz in the Windows CI job). It does not evaluate SELinux or AppArmor (results are labelled DAC only when either is enforcing), Windows claims or Dynamic Access Control, or process capabilities.
-- History depends on auditing. VERA reports what was never recorded as a gap, not as "nothing happened".
-- Domain group expansion on Windows uses local group membership; reading `tokenGroups` from Active Directory is on the Later list.
-- Timestamps can be altered by anyone with write access; the Timeline labels them Approximate.
-
-## License
-
-Proprietary. All rights reserved; see [LICENSE](LICENSE). Fonts (IBM Plex Sans, IBM Plex Mono) are SIL OFL 1.1 and are fetched by `build/fetch-fonts.ps1` or `build/fetch-fonts.sh`.
+*Rayyan Umair · rayyanxumair@gmail.com · github.com/rayyan-umair/vera*

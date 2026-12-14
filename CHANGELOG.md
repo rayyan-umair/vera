@@ -20,6 +20,7 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - AI providers: Anthropic, OpenAI, Azure OpenAI and self-hosted OpenAI-compatible servers, with a connection test. `vera explain F-0001` and `vera explain --use summary`.
 - Scheduled scans: Task Scheduler (as SYSTEM) on Windows, a systemd timer or cron on Linux, running `vera run-scheduled` with a dated log.
 - Windows administrator groups in policy can be given by name, not only by SID.
+- README in the house style, with screenshots of the demo; status, measurements and limits moved to `docs/STATUS.md`.
 - `.editorconfig`, enforced in CI, and a contributing guide.
 - GitHub workflows for CI and releases, Dependabot, security policy.
 
@@ -29,9 +30,14 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reports, demo and desktop app use the minimal design: IBM Plex, black, grey and one blue; red and amber only for warnings.
 
 ### Fixed
+- Demo: long account names and long readiness details no longer wrap a few letters per line.
+- The VERA mark and app icon were still in the old green; they now use the brand blue, and the mark adapts to dark mode.
 - Path questions never fall back to the root folder.
 
 ## [0.3.0] - 2026-12-11
 
 ### Added
 - First complete build: Linux and Windows collectors, POSIX and Windows access engines, 23 rules, findings lifecycle with re-scan verification, signed scan bundles and evidence packs, Linux and Windows labs.
+
+[Unreleased]: https://github.com/rayyan-umair/vera/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/rayyan-umair/vera/releases/tag/v0.4.0
