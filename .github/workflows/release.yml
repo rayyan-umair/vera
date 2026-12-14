@@ -104,7 +104,7 @@ jobs:
           rm -f /tmp/release.pem
       - name: build provenance (public repositories only)
         if: github.event.repository.visibility == 'public'
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with: { subject-path: 'dist/*.zip, dist/*.tar.gz' }
       - name: release notes from CHANGELOG.md
         run: |
