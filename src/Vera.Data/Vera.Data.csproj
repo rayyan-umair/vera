@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Vera.Data</RootNamespace>
+    <Description>SQLite store over the operating system's own SQLite (winsqlite3.dll on Windows 10+, libsqlite3.so.0 on Linux). No packages.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vera.Core\Vera.Core.csproj" />
+    <ProjectReference Include="..\Vera.Engine\Vera.Engine.csproj" />
+  </ItemGroup>
+</Project>

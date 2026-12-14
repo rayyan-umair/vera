@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Vera.Collect.Linux</RootNamespace>
+    <Description>Linux collector: statx, POSIX ACLs, capabilities, attributes, NSS, shadow, sudoers, SSH keys, mounts, Samba and NFS. Read-only.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vera.Core\Vera.Core.csproj" />
+    <ProjectReference Include="..\Vera.Timeline\Vera.Timeline.csproj" />
+  </ItemGroup>
+</Project>

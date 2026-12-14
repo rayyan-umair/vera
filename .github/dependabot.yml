@@ -1,0 +1,9 @@
+# Weekly pull requests for outdated GitHub Actions and NuGet packages (Avalonia in the desktop app).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: nuget
+    directory: /src/Vera.App
+    schedule: { interval: weekly }

@@ -1,0 +1,7 @@
+{
+  "_comment": "Entries for the machine VERA was built and demonstrated on: real findings about that machine's own setup, not part of the lab. Load with --baseline lab/linux/baseline.build-vm.json. Never use this file on a real host.",
+  "entries": [
+    { "rule": "R17", "platform": "Linux", "path": "/etc/sudoers:58", "reason": "Build VM's own administrator account (claude), not part of the lab" },
+    { "rule": "R07", "platform": "Linux", "path": "/run/**", "reason": "Build VM sandbox telemetry, owned by an ID with no account" }
+  ]
+}

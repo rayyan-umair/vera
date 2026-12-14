@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Vera.Lab</RootNamespace>
+    <Description>The Windows lab as a fixture: the same objects, accounts and SDDL that lab/windows/seed-lab.ps1 creates, for tests and demos on machines without Windows.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vera.Core\Vera.Core.csproj" />
+    <ProjectReference Include="..\Vera.Collect.Windows\Vera.Collect.Windows.csproj" />
+    <ProjectReference Include="..\Vera.Timeline\Vera.Timeline.csproj" />
+  </ItemGroup>
+</Project>

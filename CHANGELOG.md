@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to VERA. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.4.0] - 2026-12-13
+
+### Added
+- `vera ask`: plain-language questions about access, changes, findings, root access and hidden files, answered by the engines with the reasoning shown. Interactive mode keeps the scan loaded.
+- Desktop app: question bar (Ctrl+K), light and dark themes, page transitions.
+- Demo site with dashboard, heat map, findings register, query view and evidence pack.
+- `VERA_PROFILE=1` prints the time and memory of each stage.
+- Setup wizard (`vera setup`, or the gear button in the desktop app): eleven steps that collect organisation details, storage, scan scope and remote servers, classified folders and their owners, access policy, AI provider, integrations, evidence signing and a schedule, then apply them in one go. It runs in the browser on this computer, served on the loopback address with a one-time token.
+- Unattended setup: `vera setup --apply FILE` uses an exported setup file, for scripted or fleet installs. `vera setup --show` and `--export`.
+- Settings file (machine-wide or per user) that every command, the desktop app and the scheduled run read. Command-line options still win.
+- Secret store for API keys and passwords: Windows DPAPI with an Administrators/SYSTEM-only file, or an owner-only file on Linux. `VERA_SECRET_*` variables override it.
+- Integrations: Slack, Microsoft Teams (Workflows), email (SMTP with STARTTLS), signed webhooks, Splunk HEC, syslog (UDP, TCP, TLS) for SIEMs, and tickets in Jira and ServiceNow. Each can be tested from setup or with `vera notify --test`.
+- AI providers: Anthropic, OpenAI, Azure OpenAI and self-hosted OpenAI-compatible servers, with a connection test. `vera explain F-0001` and `vera explain --use summary`.
+- Scheduled scans: Task Scheduler (as SYSTEM) on Windows, a systemd timer or cron on Linux, running `vera run-scheduled` with a dated log.
+- Windows administrator groups in policy can be given by name, not only by SID.
+- `.editorconfig`, enforced in CI, and a contributing guide.
+- GitHub workflows for CI and releases, Dependabot, security policy.
+
+### Changed
+- Runs on .NET 10 (LTS, supported to November 2028). .NET 8 reached end of support on 10 November 2026.
+- A full `vera scan` is about 3.7 times faster (21.3 s to 5.8 s on about 320,000 files) and the file walk allocates about 17 times less memory.
+- Reports, demo and desktop app use the minimal design: IBM Plex, black, grey and one blue; red and amber only for warnings.
+
+### Fixed
+- Path questions never fall back to the root folder.
+
+## [0.3.0] - 2026-12-11
+
+### Added
+- First complete build: Linux and Windows collectors, POSIX and Windows access engines, 23 rules, findings lifecycle with re-scan verification, signed scan bundles and evidence packs, Linux and Windows labs.

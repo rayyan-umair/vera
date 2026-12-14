@@ -1,0 +1,320 @@
+{
+  "_note": "Control references per rule. Verify each against the official framework text before publishing; edit here, no code change needed.",
+  "frameworks": {
+    "ISO/IEC 27001:2022 Annex A": {
+      "5.15": "Access control",
+      "5.16": "Identity management",
+      "5.17": "Authentication information",
+      "5.18": "Access rights",
+      "8.2": "Privileged access rights",
+      "8.3": "Information access restriction",
+      "8.7": "Protection against malware",
+      "8.9": "Configuration management",
+      "8.15": "Logging",
+      "8.16": "Monitoring activities",
+      "8.18": "Use of privileged utility programs"
+    },
+    "CIS Controls v8": {
+      "3.3": "Configure data access control lists",
+      "4.1": "Establish a secure configuration process",
+      "5.3": "Disable dormant accounts",
+      "5.4": "Restrict administrator privileges to dedicated accounts",
+      "6.8": "Define and maintain role-based access control",
+      "8.2": "Collect audit logs",
+      "8.3": "Ensure adequate audit log storage"
+    },
+    "NIST CSF 2.0": {
+      "PR.AA-05": "Access permissions, entitlements and authorizations are managed and reviewed",
+      "PR.PS-01": "Configuration management practices are established and applied",
+      "PR.PS-04": "Log records are generated and made available for monitoring"
+    }
+  },
+  "rules": {
+    "R01": {
+      "name": "Broad principal can write",
+      "iso27001": [
+        "5.15",
+        "8.3"
+      ],
+      "cis": [
+        "3.3"
+      ],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": "World-writable files"
+    },
+    "R02": {
+      "name": "Broad principal can read sensitive data",
+      "iso27001": [
+        "5.15",
+        "8.3"
+      ],
+      "cis": [
+        "3.3"
+      ],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": null
+    },
+    "R03": {
+      "name": "Writable system or PATH folder",
+      "iso27001": [
+        "8.2",
+        "8.3"
+      ],
+      "cis": [
+        "3.3"
+      ],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": null
+    },
+    "R04": {
+      "name": "Share or export open to everyone",
+      "iso27001": [
+        "5.15",
+        "8.3"
+      ],
+      "cis": [
+        "3.3"
+      ],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": null
+    },
+    "R05": {
+      "name": "Restricted folder without a current review",
+      "iso27001": [
+        "5.18"
+      ],
+      "cis": [
+        "6.8"
+      ],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": null
+    },
+    "R06": {
+      "name": "Access granted to individuals",
+      "iso27001": [
+        "5.15",
+        "5.18"
+      ],
+      "cis": [
+        "6.8"
+      ],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": null
+    },
+    "R07": {
+      "name": "Orphaned principal",
+      "iso27001": [
+        "5.18"
+      ],
+      "cis": [
+        "5.3"
+      ],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": null
+    },
+    "R08": {
+      "name": "Explicit deny entry",
+      "iso27001": [
+        "5.15"
+      ],
+      "cis": [],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": null
+    },
+    "R09": {
+      "name": "Unexpected owner",
+      "iso27001": [
+        "5.18"
+      ],
+      "cis": [
+        "3.3"
+      ],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": null
+    },
+    "R10": {
+      "name": "Unplanned inheritance break",
+      "iso27001": [
+        "5.15"
+      ],
+      "cis": [],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": null
+    },
+    "R11": {
+      "name": "Too many privileged accounts",
+      "iso27001": [
+        "8.2"
+      ],
+      "cis": [
+        "5.4"
+      ],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": null
+    },
+    "R12": {
+      "name": "Dormant account with access",
+      "iso27001": [
+        "5.16",
+        "5.18"
+      ],
+      "cis": [
+        "5.3"
+      ],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": null
+    },
+    "R13": {
+      "name": "Sensitive folder not audited",
+      "iso27001": [
+        "8.15"
+      ],
+      "cis": [
+        "8.2"
+      ],
+      "nistCsf": [
+        "PR.PS-04"
+      ],
+      "cisBenchmark": "auditd: watch rules"
+    },
+    "R14": {
+      "name": "Host auditing inadequate",
+      "iso27001": [
+        "8.15",
+        "8.16"
+      ],
+      "cis": [
+        "8.2",
+        "8.3"
+      ],
+      "nistCsf": [
+        "PR.PS-04"
+      ],
+      "cisBenchmark": "auditd: log storage; journald persistent"
+    },
+    "R15": {
+      "name": "Unexpected setuid or setgid file",
+      "iso27001": [
+        "8.2",
+        "8.18"
+      ],
+      "cis": [
+        "3.3"
+      ],
+      "nistCsf": [],
+      "cisBenchmark": "File permissions: SUID/SGID review"
+    },
+    "R16": {
+      "name": "Dangerous file capability",
+      "iso27001": [
+        "8.2",
+        "8.18"
+      ],
+      "cis": [],
+      "nistCsf": [],
+      "cisBenchmark": null
+    },
+    "R17": {
+      "name": "Over-broad sudo rule",
+      "iso27001": [
+        "8.2",
+        "5.15"
+      ],
+      "cis": [
+        "5.4"
+      ],
+      "nistCsf": [],
+      "cisBenchmark": "sudo configuration"
+    },
+    "R18": {
+      "name": "Unsafe SSH authorized keys",
+      "iso27001": [
+        "5.16",
+        "5.17"
+      ],
+      "cis": [],
+      "nistCsf": [],
+      "cisBenchmark": null
+    },
+    "R19": {
+      "name": "Hidden executable in a writable location",
+      "iso27001": [
+        "8.7"
+      ],
+      "cis": [],
+      "nistCsf": [],
+      "cisBenchmark": null
+    },
+    "R20": {
+      "name": "Temp mount allows setuid or execution",
+      "iso27001": [
+        "8.9"
+      ],
+      "cis": [
+        "4.1"
+      ],
+      "nistCsf": [
+        "PR.PS-01"
+      ],
+      "cisBenchmark": "Filesystem: /tmp, /dev/shm mount options"
+    },
+    "R21": {
+      "name": "Immutable or append-only file",
+      "iso27001": [
+        "8.9"
+      ],
+      "cis": [],
+      "nistCsf": [
+        "PR.PS-01"
+      ],
+      "cisBenchmark": null
+    },
+    "R22": {
+      "name": "Alternate data stream in sensitive folder",
+      "iso27001": [
+        "8.3"
+      ],
+      "cis": [],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": null
+    },
+    "R23": {
+      "name": "Home folder open to others",
+      "iso27001": [
+        "5.15",
+        "8.3"
+      ],
+      "cis": [],
+      "nistCsf": [
+        "PR.AA-05"
+      ],
+      "cisBenchmark": "User home directories permissions"
+    }
+  }
+}

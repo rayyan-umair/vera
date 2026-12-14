@@ -1,0 +1,38 @@
+# build output
+bin/
+obj/
+out/
+dist/
+*.user
+.vs/
+.vscode/
+.idea/
+
+# scan data and evidence: never commit real scans
+*.db
+*.db-wal
+*.db-shm
+*.vbundle
+/bundles/
+evidence-*/
+
+# demo run output (regenerate with lab/run-demo.sh); the demo site itself is kept
+/demo/*
+!/demo/site/
+!/demo/README.md
+
+# keys and secrets: private keys never go in the repository
+*.pem
+*.key
+*.pfx
+*.p12
+.env
+config/ai.local.json
+
+# fonts are downloaded by build/fetch-fonts.* (licence travels with the download)
+src/Vera.App/Assets/Fonts/*.ttf
+
+# settings and secrets written by vera setup (never commit them)
+settings.json
+settings.json.bak-*
+secrets.json

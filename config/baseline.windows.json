@@ -1,0 +1,11 @@
+{
+  "entries": [
+    { "rule": "R01", "platform": "Windows", "path": "C:\\", "principal": "S-1-5-32-545", "reason": "Users may create folders on the system drive root (Windows default)" },
+    { "rule": "R01", "platform": "Windows", "path": "C:\\Windows\\Temp", "reason": "Windows default" },
+    { "rule": "R01", "platform": "Windows", "path": "C:\\ProgramData", "reason": "Windows default: Users can create folders" },
+    { "rule": "R01", "platform": "Windows", "path": "C:\\Windows\\Tasks", "reason": "Windows default" },
+    { "rule": "R01", "platform": "Windows", "path": "C:\\Windows\\tracing", "reason": "Windows default" },
+    { "rule": "R01", "platform": "Windows", "path": "C:\\Users\\Public\\**", "reason": "Shared by design; executables there are covered by R19" },
+    { "rule": "R03", "platform": "Windows", "path": "C:\\Windows\\Temp", "reason": "Windows default" }
+  ]
+}

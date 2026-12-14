@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Vera.Timeline</RootNamespace>
+    <Description>Timeline sources: pure parsers (auditd, auth log, journald JSON, wtmp, Windows event XML) and OS readers.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vera.Core\Vera.Core.csproj" />
+  </ItemGroup>
+</Project>

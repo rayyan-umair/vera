@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "provider": "anthropic",
+  "endpoint": "https://api.anthropic.com/v1/messages",
+  "model": "claude-sonnet-5-5",
+  "apiKeyEnv": "VERA_AI_KEY",
+  "maxTokens": 700,
+  "_comment": "Off by default. For a local model use provider openai-compatible and an endpoint such as http://localhost:11434/v1/chat/completions. Evidence is redacted before it is sent."
+}

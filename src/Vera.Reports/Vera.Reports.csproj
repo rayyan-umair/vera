@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Vera.Reports</RootNamespace>
+    <Description>Executive summary, findings report, control coverage, access review record, CSV/JSON exports and the evidence pack.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vera.Core\Vera.Core.csproj" />
+    <ProjectReference Include="..\Vera.Engine\Vera.Engine.csproj" />
+    <ProjectReference Include="..\Vera.Bundle\Vera.Bundle.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="report.css" LogicalName="report.css" />
+  </ItemGroup>
+</Project>

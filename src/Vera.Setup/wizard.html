@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VERA setup</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Crect width=%2724%27 height=%2724%27 rx=%275%27 fill=%27%23111318%27/%3E%3Cpath d=%27M7 12.5l3.2 3.5L18 7%27 fill=%27none%27 stroke=%27%236B9BFF%27 stroke-width=%272.4%27/%3E%3C/svg%3E">
+<style>
+/* VERA: black, grey and one blue. Red and amber only for problems. */
+:root{color-scheme:light dark;
+--paper:light-dark(#F5F6F8,#0B0D10);--sheet:light-dark(#FFFFFF,#14171C);--raise:light-dark(#F9FAFB,#191D23);
+--bar:light-dark(#111318,#08090B);--ink:light-dark(#111318,#E5E7EB);--ink2:light-dark(#3F4652,#B8BEC8);--muted:light-dark(#6B7280,#8A919C);
+--rule:light-dark(#E3E6EA,#262B33);--rule2:light-dark(#EFF1F4,#1C2027);
+--accent:light-dark(#1D4ED8,#6B9BFF);--accentT:light-dark(#EEF3FD,#15213A);--accentH:light-dark(#1E40AF,#8FB3FF);
+--crit:light-dark(#C62828,#FF7A70);--critT:light-dark(#FDECEC,#3A1715);--high:light-dark(#B45309,#F5A25D);--highT:light-dark(#FEF3E2,#36240F);
+--ok:light-dark(#1D4ED8,#6B9BFF);--code:#0F1115;--codeink:#E5E7EB;
+--sans:"IBM Plex Sans","Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;--mono:"IBM Plex Mono","Cascadia Mono",Consolas,ui-monospace,monospace;
+--ease:cubic-bezier(.2,.7,.2,1);--r:4px;--rail:268px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1}
+h1,h2,h3{margin:0;font-weight:500}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+code,.mono{font-family:var(--mono);font-size:.92em}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+::selection{background:var(--accentT)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* frame */
+.top{position:sticky;top:0;z-index:30;height:52px;display:flex;align-items:center;gap:16px;padding:0 18px;background:var(--bar);color:#fff}
+.brand{display:flex;align-items:center;gap:10px;padding-right:16px;border-right:1px solid rgb(255 255 255/.16);height:100%}
+.brand b{letter-spacing:.06em;font-weight:600;font-size:15px}
+.brand span{opacity:.7;font-size:13px}
+.machine{display:flex;gap:8px;align-items:center;font-size:12.5px;color:rgb(255 255 255/.78)}
+.machine .dot{width:6px;height:6px;border-radius:50%;background:#6B9BFF}
+.machine .warn{color:#F5A25D}
+.top .sp{flex:1}
+.tbtn{background:none;border:1px solid rgb(255 255 255/.22);color:#fff;border-radius:var(--r);padding:5px 11px;font-size:12.5px}
+.tbtn:hover{border-color:rgb(255 255 255/.5)}
+.frame{display:grid;grid-template-columns:var(--rail) 1fr;min-height:calc(100% - 52px)}
+.rail{border-right:1px solid var(--rule);background:var(--sheet);padding:22px 14px;position:sticky;top:52px;height:calc(100vh - 52px);overflow:auto;display:flex;flex-direction:column}
+.rail .kick{font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--muted);text-transform:uppercase;padding:0 10px 10px}
+.prog{height:2px;background:var(--rule2);margin:0 10px 16px;border-radius:2px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--accent);transition:width .35s var(--ease)}
+.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+.steps li button{width:100%;display:grid;grid-template-columns:26px 1fr auto;gap:10px;align-items:center;text-align:left;background:none;border:0;border-radius:var(--r);padding:8px 10px;color:var(--ink2);position:relative}
+.steps li button:hover{background:var(--rule2)}
+.steps li.on button{background:var(--accentT);color:var(--ink);font-weight:600}
+.steps li.on button::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:3px;border-radius:2px;background:var(--accent)}
+.num{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--rule);display:grid;place-items:center;font-size:11.5px;font-weight:600;color:var(--muted);background:var(--sheet);transition:all .2s var(--ease)}
+.on .num{border-color:var(--accent);color:var(--accent)}
+.done .num{background:var(--accent);border-color:var(--accent);color:#fff}
+.bad .num{border-color:var(--crit);color:var(--crit);background:var(--sheet)}
+.steps .cnt{font-size:11.5px;color:var(--crit);font-weight:600}
+.rail .foot{margin-top:auto;padding:14px 10px 0;font-size:12px;color:var(--muted);border-top:1px solid var(--rule2)}
+main{padding:34px 48px 120px;max-width:980px;width:100%}
+.view{animation:in .22s var(--ease)}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+.kicker{font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+.h1{font-size:26px;font-weight:500;letter-spacing:-.01em;margin:6px 0 6px}
+.lead{color:var(--ink2);max-width:680px;margin:0 0 26px;font-size:14.5px}
+.sheet{background:var(--sheet);border:1px solid var(--rule);border-radius:var(--r);padding:22px 24px;margin-bottom:18px}
+.sheet>h2{font-size:15px;font-weight:600;margin-bottom:4px}
+.sheet>.sub{color:var(--muted);font-size:13px;margin:0 0 16px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px 22px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px 22px}
+.span2{grid-column:span 2}
+@media (max-width:1100px){.frame{grid-template-columns:1fr}.rail{position:static;height:auto;border-right:0;border-bottom:1px solid var(--rule)}.steps{display:flex;flex-wrap:wrap}.steps li button{grid-template-columns:22px auto}.steps .cnt,.steps .nm{display:none}main{padding:24px 20px 120px}}
+@media (max-width:720px){.grid2,.grid3{grid-template-columns:1fr}.span2{grid-column:auto}}
+
+/* fields */
+.f{display:flex;flex-direction:column;gap:5px}
+.f>label,.lbl{font-size:13px;font-weight:500;color:var(--ink)}
+.f>label .req{color:var(--muted);font-weight:400;margin-left:4px;font-size:12px}
+.hint{font-size:12.5px;color:var(--muted);line-height:1.45}
+.inp,select.inp,textarea.inp{width:100%;background:var(--sheet);border:1px solid var(--rule);border-radius:var(--r);padding:8px 11px;transition:border-color .12s,box-shadow .12s;outline:0}
+.inp:hover{border-color:color-mix(in srgb,var(--muted) 45%,var(--rule))}
+.inp:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accentT)}
+.inp.mono{font-family:var(--mono);font-size:13px}
+.f.err .inp{border-color:var(--crit)}
+.msg{font-size:12.5px;min-height:0}
+.msg.e{color:var(--crit)}.msg.w{color:var(--high)}.msg.o{color:var(--muted)}
+.msg:empty{display:none}
+.withbtn{display:flex;gap:8px}
+.withbtn .inp{flex:1}
+.pw{position:relative}
+.pw .inp{padding-right:64px}
+.pw button{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--muted);font-size:12px;padding:4px 6px}
+.stored{display:inline-flex;gap:6px;align-items:center;font-size:12.5px;color:var(--accent)}
+
+/* buttons */
+.btn{border:1px solid var(--rule);background:var(--sheet);border-radius:var(--r);padding:7px 14px;font-weight:500;transition:border-color .12s,background .12s;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.btn:hover{border-color:var(--ink2)}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:var(--sheet)}
+.btn.primary:hover{background:color-mix(in srgb,var(--ink) 86%,var(--accent))}
+.btn.blue{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.ghost{border-color:transparent;background:none;color:var(--ink2)}
+.btn.ghost:hover{background:var(--rule2)}
+.btn.small{padding:4px 10px;font-size:12.5px}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn .spin{width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .7s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.link{background:none;border:0;padding:0;color:var(--accent);font-weight:500}
+.link:hover{text-decoration:underline}
+
+/* choice cards */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.card{position:relative;text-align:left;border:1px solid var(--rule);background:var(--sheet);border-radius:var(--r);padding:14px 16px;transition:border-color .15s,box-shadow .15s}
+.card:hover{border-color:var(--ink2)}
+.card.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.card.sel::after{content:"";position:absolute;top:12px;right:12px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.card b{display:block;font-weight:600;margin-bottom:3px;font-size:14px}
+.card span{color:var(--muted);font-size:12.5px;line-height:1.45;display:block}
+.cards.wide{grid-template-columns:1fr 1fr}
+.cards.four{grid-template-columns:repeat(4,1fr)}
+@media (max-width:1250px){.cards.four{grid-template-columns:1fr 1fr}}
+
+/* facts */
+.facts{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--rule);border-radius:var(--r);background:var(--sheet);margin-bottom:22px}
+.facts div{padding:14px 18px;border-right:1px solid var(--rule2)}
+.facts div:nth-child(3n){border-right:0}
+.facts div:nth-child(n+4){border-top:1px solid var(--rule2)}
+.facts dt{font-size:11px;font-weight:600;letter-spacing:.1em;color:var(--muted);text-transform:uppercase;margin-bottom:3px}
+.facts dd{margin:0;font-size:13.5px;overflow-wrap:anywhere}
+.facts dd.warn{color:var(--high)}
+
+/* toggle */
+.tog{display:flex;align-items:flex-start;gap:12px;cursor:pointer}
+.tog input{appearance:none;width:34px;height:20px;border-radius:10px;background:var(--rule);position:relative;flex:none;margin:1px 0 0;transition:background .18s var(--ease);cursor:pointer}
+.tog input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgb(0 0 0/.25);transition:transform .18s var(--ease)}
+.tog input:checked{background:var(--accent)}
+.tog input:checked::after{transform:translateX(14px)}
+.tog b{font-weight:500;display:block}
+.tog span{color:var(--muted);font-size:12.5px}
+.chk{display:flex;gap:9px;align-items:flex-start;cursor:pointer}
+.chk input{accent-color:var(--accent);margin-top:3px}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:var(--r);overflow:hidden;background:var(--sheet)}
+.seg button{border:0;background:none;padding:6px 14px;border-right:1px solid var(--rule);color:var(--ink2)}
+.seg button:last-child{border-right:0}
+.seg button.sel{background:var(--ink);color:var(--sheet)}
+
+/* chips list editor */
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border:1px solid var(--rule);border-radius:var(--r);padding:6px;background:var(--sheet);min-height:40px;transition:border-color .12s,box-shadow .12s}
+.chips:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accentT)}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--rule2);border:1px solid var(--rule);border-radius:3px;padding:2px 4px 2px 9px;font-family:var(--mono);font-size:12.5px;animation:in .15s var(--ease)}
+.chip button{border:0;background:none;color:var(--muted);padding:0 4px;font-size:15px;line-height:1}
+.chip button:hover{color:var(--crit)}
+.chip.fixed{padding-right:9px;font-family:var(--sans);background:var(--raise)}
+.chips input{flex:1;min-width:160px;border:0;outline:0;background:none;padding:3px 4px;font-family:var(--mono);font-size:13px}
+.sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.sugg button{border:1px dashed var(--rule);background:none;border-radius:3px;padding:2px 9px;font-size:12.5px;color:var(--ink2)}
+.sugg button:hover{border-color:var(--accent);color:var(--accent)}
+.sugg button .n{color:var(--muted);margin-left:6px;font-size:11.5px}
+
+/* tables */
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{text-align:left;font-size:11px;font-weight:600;letter-spacing:.1em;color:var(--muted);text-transform:uppercase;padding:0 8px 8px 0}
+.tbl td{padding:4px 8px 4px 0;vertical-align:top}
+.tbl td:last-child{width:36px;padding-right:0}
+.tbl .inp{padding:6px 9px}
+.x{border:0;background:none;color:var(--muted);width:32px;height:32px;border-radius:var(--r);font-size:17px}
+.x:hover{background:var(--critT);color:var(--crit)}
+.empty{padding:18px;text-align:center;color:var(--muted);border:1px dashed var(--rule);border-radius:var(--r);font-size:13px}
+.lv{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}
+.lv div{border-top:2px solid var(--rule);padding-top:8px;font-size:12.5px;color:var(--muted)}
+.lv b{display:block;color:var(--ink);font-weight:600;font-size:13px}
+.lv div:nth-child(3){border-color:var(--ink2)}.lv div:nth-child(4){border-color:var(--ink)}
+
+/* integrations */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media (max-width:900px){.tiles{grid-template-columns:1fr 1fr}}
+.tile{border:1px solid var(--rule);background:var(--sheet);border-radius:var(--r);padding:12px 14px;text-align:left;transition:border-color .15s,transform .15s var(--ease)}
+.tile:hover{border-color:var(--accent);transform:translateY(-1px)}
+.tile b{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13.5px}
+.tile span{display:block;color:var(--muted);font-size:12px;margin-top:3px;line-height:1.4}
+.ico{width:26px;height:26px;border-radius:5px;display:grid;place-items:center;background:var(--rule2);color:var(--ink);font-size:11px;font-weight:700;letter-spacing:.02em;flex:none;font-family:var(--mono)}
+.integ{border:1px solid var(--rule);border-radius:var(--r);background:var(--sheet);margin-bottom:12px;animation:in .2s var(--ease)}
+.integ>header{display:flex;align-items:center;gap:12px;padding:12px 16px;cursor:pointer}
+.integ>header .t{flex:1}
+.integ>header .t b{font-weight:600}
+.integ>header .t span{display:block;font-size:12.5px;color:var(--muted)}
+.integ>header .st{font-size:12px;color:var(--muted)}
+.integ>header .st.e{color:var(--crit)}
+.integ>header .chev{transition:transform .2s var(--ease);color:var(--muted)}
+.integ.open>header .chev{transform:rotate(90deg)}
+.integ .body{display:none;padding:4px 16px 18px;border-top:1px solid var(--rule2)}
+.integ.open .body{display:block}
+.sub2{font-size:11px;font-weight:600;letter-spacing:.1em;color:var(--muted);text-transform:uppercase;margin:18px 0 10px}
+
+/* results */
+.result{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:var(--r);font-size:13px;margin-top:10px;border:1px solid var(--rule);background:var(--raise);animation:in .2s var(--ease)}
+.result.ok{border-color:color-mix(in srgb,var(--accent) 35%,var(--rule));background:var(--accentT)}
+.result.no{border-color:color-mix(in srgb,var(--crit) 35%,var(--rule));background:var(--critT)}
+.result .m{font-weight:700;flex:none;width:14px}
+.result.ok .m{color:var(--accent)}.result.no .m{color:var(--crit)}
+.banner{border-left:3px solid var(--high);background:var(--highT);padding:10px 14px;border-radius:0 var(--r) var(--r) 0;margin-bottom:18px;font-size:13px}
+.banner.e{border-color:var(--crit);background:var(--critT)}
+.banner.i{border-color:var(--accent);background:var(--accentT)}
+.banner ul{margin:6px 0 0;padding-left:18px}
+.priv{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.redact{background:var(--code);color:var(--codeink);border-radius:var(--r);padding:10px 12px;font-family:var(--mono);font-size:12.5px;min-height:62px;white-space:pre-wrap;overflow-wrap:anywhere}
+.redact mark{background:rgb(107 155 255/.22);color:#BFD3FF;border-radius:2px;padding:0 2px}
+
+/* review */
+.plan{list-style:none;margin:0;padding:0}
+.plan li{display:grid;grid-template-columns:22px 1fr;gap:12px;padding:11px 0;border-bottom:1px solid var(--rule2)}
+.plan li:last-child{border-bottom:0}
+.plan li .m{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--rule);display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--muted);margin-top:1px}
+.plan li.ok .m{background:var(--accent);border-color:var(--accent);color:#fff}
+.plan li.no .m{border-color:var(--crit);color:var(--crit)}
+.plan li.run .m{border-color:var(--accent);border-right-color:transparent;animation:sp .7s linear infinite}
+.plan li b{font-weight:600;display:block}
+.plan li span{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.summary{display:grid;grid-template-columns:180px 1fr auto;gap:0;border:1px solid var(--rule);border-radius:var(--r);background:var(--sheet)}
+.summary>*{padding:10px 16px;border-bottom:1px solid var(--rule2)}
+.summary>*:nth-last-child(-n+3){border-bottom:0}
+.summary dt{color:var(--muted);font-size:12.5px}
+.summary dd{margin:0;overflow-wrap:anywhere}
+.code{background:var(--code);color:var(--codeink);border-radius:var(--r);padding:14px 16px;font:12.5px/1.55 var(--mono);white-space:pre;overflow:auto;max-height:420px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--rule);margin-bottom:12px}
+.tabs button{border:0;background:none;padding:8px 12px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px;font-weight:500}
+.tabs button.sel{color:var(--ink);border-color:var(--accent)}
+.copy{position:relative}
+.copy .btn{position:absolute;top:8px;right:8px;background:rgb(255 255 255/.08);border-color:rgb(255 255 255/.18);color:#E5E7EB}
+
+/* footer */
+.footer{position:fixed;bottom:0;left:var(--rail);right:0;background:color-mix(in srgb,var(--paper) 88%,transparent);backdrop-filter:blur(8px);border-top:1px solid var(--rule);padding:12px 48px;display:flex;gap:10px;align-items:center;z-index:20}
+@media (max-width:1100px){.footer{left:0;padding:12px 20px}}
+.footer .sp{flex:1}
+.footer .where{font-size:12.5px;color:var(--muted)}
+.toast{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--sheet);padding:9px 16px;border-radius:var(--r);font-size:13px;z-index:50;animation:in .2s var(--ease)}
+.done-hero{text-align:left;padding:8px 0 6px}
+.done-hero .mark{width:44px;height:44px;border-radius:50%;background:var(--accent);display:grid;place-items:center;color:#fff;font-size:22px;margin-bottom:14px;animation:pop .35s var(--ease)}
+@keyframes pop{from{transform:scale(.6);opacity:0}}
+.skeleton{height:14px;border-radius:3px;background:linear-gradient(90deg,var(--rule2),var(--rule),var(--rule2));background-size:200% 100%;animation:sk 1.2s linear infinite;margin:10px 0}
+@keyframes sk{to{background-position:-200% 0}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2.5 H5.5 A3 3 0 0 0 2.5 5.5 V18.5 A3 3 0 0 0 5.5 21.5 H18.5 A3 3 0 0 0 21.5 18.5 V10" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M6.5 12 L10.5 16.5 L21.5 3.5" fill="none" stroke="#6B9BFF" stroke-width="2.2" stroke-linecap="square"/></svg>
+    <b>VERA</b><span>Setup</span>
+  </div>
+  <div class="machine" id="machine"></div>
+  <div class="sp"></div>
+  <button class="tbtn" id="importBtn" title="Load answers from a setup file exported earlier">Import setup file</button>
+  <button class="tbtn" id="themeBtn" aria-label="Switch light or dark">Theme</button>
+  <input type="file" id="importFile" accept=".json,application/json" hidden>
+</header>
+<div class="frame">
+  <nav class="rail" aria-label="Setup steps">
+    <div class="kick">Setup</div>
+    <div class="prog"><i id="prog" style="width:0"></i></div>
+    <ol class="steps" id="steps"></ol>
+    <div class="foot" id="railFoot">Nothing changes on this computer until you press <b>Apply</b> on the last step.</div>
+  </nav>
+  <main id="main"><div class="skeleton" style="width:30%"></div><div class="skeleton" style="width:60%"></div><div class="skeleton" style="width:45%"></div></main>
+</div>
+<div class="footer">
+  <button class="btn ghost" id="back">Back</button>
+  <span class="where" id="where"></span>
+  <span class="sp"></span>
+  <button class="btn" id="exportBtn" title="Download these answers (without secrets) to set up another computer the same way">Export setup file</button>
+  <button class="btn primary" id="next">Continue</button>
+</div>
+
+<script>
+"use strict";
+/* ───────── data and transport ───────── */
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+async function api(path, body) {
+  if (window.VERA_MOCK) return window.VERA_MOCK(path, body || {});
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Vera-Token": TOKEN }, body: JSON.stringify(body || {}) });
+  if (r.status === 403) throw new Error("This setup session has ended. Run vera setup again.");
+  return r.json();
+}
+let S = null, ENV = null, EXISTING = false, ISSUES = [], SECRETS = {}, step = 0, visited = new Set([0]), APPLIED = null;
+const STEPS = [
+  { id: "welcome", name: "Start" },
+  { id: "organization", name: "Organisation" },
+  { id: "storage", name: "Storage" },
+  { id: "scope", name: "What to scan" },
+  { id: "data", name: "Data and owners" },
+  { id: "policy", name: "Access policy" },
+  { id: "ai", name: "AI assistant" },
+  { id: "integrations", name: "Integrations" },
+  { id: "reports", name: "Reports and evidence" },
+  { id: "schedule", name: "Schedule" },
+  { id: "review", name: "Review and apply" }
+];
+const KINDS = {
+  Slack: { ico: "SL", name: "Slack", desc: "Post to a channel through an incoming webhook", notify: true },
+  Teams: { ico: "MT", name: "Microsoft Teams", desc: "Post to a channel through a Workflows webhook", notify: true },
+  Email: { ico: "@", name: "Email", desc: "Send summaries through your SMTP server", notify: true },
+  Webhook: { ico: "{}", name: "Webhook", desc: "POST signed JSON to any system you run", notify: true },
+  SplunkHec: { ico: "SP", name: "Splunk", desc: "Send events to an HTTP Event Collector", notify: true },
+  Syslog: { ico: "SY", name: "Syslog / SIEM", desc: "RFC 5424 over UDP, TCP or TLS", notify: true },
+  Jira: { ico: "JI", name: "Jira", desc: "Create an issue for each new finding", notify: false },
+  ServiceNow: { ico: "SN", name: "ServiceNow", desc: "Create an incident for each new finding", notify: false }
+};
+const PROVIDERS = {
+  "anthropic": { name: "Anthropic Claude", desc: "Claude through the Anthropic API", endpoint: "https://api.anthropic.com/v1/messages", model: "claude-sonnet-5-5", modelHint: "for example claude-sonnet-5-5" },
+  "openai": { name: "OpenAI", desc: "Chat Completions API", endpoint: "https://api.openai.com/v1/chat/completions", model: "", modelHint: "the model name your account uses" },
+  "azure-openai": { name: "Azure OpenAI", desc: "A deployment in your Azure tenant", endpoint: "https://YOUR-RESOURCE.openai.azure.com/openai/deployments/YOUR-DEPLOYMENT/chat/completions?api-version=2024-10-21", model: "", modelHint: "optional: Azure takes the model from the deployment" },
+  "openai-compatible": { name: "Self-hosted", desc: "Ollama, LM Studio, vLLM, LiteLLM or any OpenAI-compatible server", endpoint: "http://localhost:11434/v1/chat/completions", model: "", modelHint: "the model loaded on your server" }
+};
+const LEVELS = ["Public", "Internal", "Confidential", "Restricted"];
+const RATINGS = ["Low", "Medium", "High", "Critical"];
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/* ───────── helpers ───────── */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const win = () => ENV && ENV.platform === "Windows";
+function get(path) { return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), S); }
+function set(path, v) {
+  const ks = path.split("."); let o = S;
+  for (let i = 0; i < ks.length - 1; i++) { if (o[ks[i]] == null) o[ks[i]] = /^\d+$/.test(ks[i + 1]) ? [] : {}; o = o[ks[i]]; }
+  o[ks[ks.length - 1]] = v;
+}
+const uid = () => Math.random().toString(16).slice(2, 10);
+function toast(t) { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2400); }
+function issuesFor(stepId) { return ISSUES.filter(i => i.step === stepId); }
+
+/* field builders: every input carries data-b (settings path) and data-t (type) */
+function field(label, inner, { hint = "", req = false, path = "", span = false, id = "" } = {}) {
+  return `<div class="f${span ? " span2" : ""}" data-f="${esc(path)}">
+    ${label ? `<label${id ? ` for="${id}"` : ""}>${esc(label)}${req ? `<span class="req">required</span>` : ""}</label>` : ""}
+    ${inner}
+    ${hint ? `<div class="hint">${hint}</div>` : ""}
+    <div class="msg"></div></div>`;
+}
+function text(path, label, o = {}) {
+  const id = "i_" + path.replace(/\W/g, "_");
+  const v = get(path) ?? "";
+  const inp = `<input id="${id}" class="inp${o.mono ? " mono" : ""}" data-b="${path}" data-t="${o.type === "number" ? "int" : "text"}" type="${o.type || "text"}"
+    value="${esc(v)}" placeholder="${esc(o.ph || "")}" ${o.list ? `list="${o.list}"` : ""} ${o.min != null ? `min="${o.min}"` : ""} ${o.max != null ? `max="${o.max}"` : ""} autocomplete="off" spellcheck="false" ${o.pathCheck ? `data-pc="${o.pathCheck}"` : ""}>`;
+  return field(label, inp, { ...o, path, id });
+}
+function selectF(path, label, options, o = {}) {
+  const v = get(path);
+  const id = "i_" + path.replace(/\W/g, "_");
+  return field(label, `<select id="${id}" class="inp" data-b="${path}" data-t="${o.t || "text"}" ${o.rerender ? "data-rr" : ""}>${options.map(([val, lab]) => `<option value="${esc(val)}" ${String(v) === String(val) ? "selected" : ""}>${esc(lab)}</option>`).join("")}</select>`, { ...o, path, id });
+}
+function toggle(path, title, sub = "", rerender = true) {
+  return `<label class="tog" data-f="${path}"><input type="checkbox" data-b="${path}" data-t="bool" ${get(path) ? "checked" : ""} ${rerender ? "data-rr" : ""}><div><b>${esc(title)}</b>${sub ? `<span>${sub}</span>` : ""}</div></label>`;
+}
+function check(path, title) {
+  return `<label class="chk"><input type="checkbox" data-b="${path}" data-t="bool" ${get(path) ? "checked" : ""}><span>${esc(title)}</span></label>`;
+}
+function secretF(name, label, o = {}) {
+  const stored = ENV.secretsStored.includes(name);
+  const typed = SECRETS[name] || "";
+  const id = "s_" + name.replace(/\W/g, "_");
+  return field(label, `<div class="pw"><input id="${id}" class="inp mono" type="password" data-s="${esc(name)}" value="${esc(typed)}" placeholder="${stored ? "Stored securely. Leave empty to keep it." : esc(o.ph || "")}" autocomplete="new-password" spellcheck="false"><button type="button" data-show="${id}">Show</button></div>`,
+    { ...o, path: o.path || name, id, hint: (stored && !typed ? `<span class="stored">✓ A value is stored on this computer.</span> ` : "") + (o.hint || "") });
+}
+function listF(path, label, o = {}) {
+  const v = get(path) || [];
+  const fixed = (o.fixed || []).map(x => `<span class="chip fixed" title="Built in">${esc(x)}</span>`).join("");
+  const chips = v.map((x, i) => `<span class="chip">${esc(x)}<button type="button" data-rm="${path}" data-i="${i}" aria-label="Remove ${esc(x)}">×</button></span>`).join("");
+  const sugg = (o.sugg || []).filter(s => !v.includes(s.path ?? s));
+  return field(label, `<div class="chips">${fixed}${chips}<input data-list="${path}" placeholder="${esc(v.length ? "" : o.ph || "Type and press Enter")}" spellcheck="false"></div>
+    ${sugg.length ? `<div class="sugg">${sugg.map(s => `<button type="button" data-add="${path}" data-v="${esc(s.path ?? s)}" title="${esc(s.note || "")}">+ ${esc(s.path ?? s)}${s.note ? `<span class="n">${esc(s.note)}</span>` : ""}</button>`).join("")}</div>` : ""}`, { ...o, path });
+}
+function cards(path, options, cls = "") {
+  const v = get(path);
+  return `<div class="cards ${cls}">${options.map(([val, title, desc]) => `<button type="button" class="card${String(v) === String(val) ? " sel" : ""}" data-pick="${path}" data-v="${esc(val)}"><b>${esc(title)}</b><span>${desc}</span></button>`).join("")}</div>`;
+}
+function seg(path, options) {
+  const v = get(path);
+  return `<div class="seg" data-f="${path}">${options.map(([val, lab]) => `<button type="button" class="${String(v) === String(val) ? "sel" : ""}" data-pick="${path}" data-v="${esc(val)}">${esc(lab)}</button>`).join("")}</div>`;
+}
+
+/* ───────── steps ───────── */
+const V = {};
+
+V.welcome = () => {
+  const e = ENV;
+  return `<div class="kicker">Step 1 of ${STEPS.length}</div><h1 class="h1">${EXISTING ? "Review VERA's setup on " : "Set up VERA on "}${esc(e.host)}</h1>
+  <p class="lead">Answer a few questions about your organisation, what to scan and where results should go. Every field has a sensible starting value. About ten minutes; nothing changes on this computer until you press Apply on the last step.</p>
+  ${e.error ? `<div class="banner">${esc(e.error)}</div>` : ""}
+  <dl class="facts">
+    <div><dt>Computer</dt><dd>${esc(e.host)}</dd></div>
+    <div><dt>System</dt><dd>${esc(e.os)}</dd></div>
+    <div><dt>Running as</dt><dd class="${e.elevated ? "" : "warn"}">${esc(e.user)}${e.elevated ? (win() ? " · administrator" : e.user === "root" ? "" : " · root") : " · standard rights"}</dd></div>
+    <div><dt>Settings saved to</dt><dd class="mono">${esc(e.configDir)}</dd></div>
+    <div><dt>Applies to</dt><dd>${e.scope === "machine" ? "Everyone on this computer, and scheduled scans" : "Your account only"}</dd></div>
+    <div><dt>VERA version</dt><dd>${esc(e.version)}</dd></div>
+  </dl>
+  ${e.elevated ? "" : `<div class="banner"><b>Not running as ${win() ? "administrator" : "root"}.</b> Setup will save settings for your account only, and a schedule will need one extra command. For a server, close this and run <code>${win() ? "vera setup" : "sudo vera setup"}</code> from an ${win() ? "elevated PowerShell" : "administrator shell"}.</div>`}
+  <div class="sheet"><h2>How will VERA be used?</h2><p class="sub">You can change this later.</p>
+  ${cards("mode", [
+    ["local", "Audit this computer", "Scan this computer's files, accounts and settings. The usual choice for a server."],
+    ["workstation", "Audit this computer and other servers", "Also collect from Linux servers over SSH from here, and keep all results in one place."]
+  ], "wide")}</div>`;
+};
+
+V.organization = () => `<div class="kicker">Step 2 of ${STEPS.length}</div><h1 class="h1">Your organisation</h1>
+  <p class="lead">These details appear on every report and evidence pack, so an auditor can see who produced them.</p>
+  <div class="sheet"><div class="grid2">
+    ${text("organization.name", "Organisation name", { req: true, ph: "Northwind Holdings Ltd" })}
+    ${text("organization.department", "Department or unit", { ph: "IT Security" })}
+    ${text("organization.preparedBy", "Reports prepared by", { req: true, ph: "Name and role", hint: "Printed on the report cover." })}
+    ${text("organization.email", "Contact email", { type: "email", ph: "security@example.com", hint: "Shown on reports for questions about them." })}
+    ${text("organization.timeZone", "Time zone", { list: "tzs", hint: "Reports show dates in this zone. Scans always record UTC." })}
+  </div></div>
+  <datalist id="tzs">${(Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : []).map(t => `<option value="${t}">`).join("")}</datalist>`;
+
+V.storage = () => `<div class="kicker">Step 3 of ${STEPS.length}</div><h1 class="h1">Where VERA keeps its data</h1>
+  <p class="lead">Three places. The defaults suit most installations; put them on a data drive if the system drive is small. Each folder is checked as you type.</p>
+  <div class="sheet"><div style="display:grid;gap:18px">
+    ${text("storage.database", "Database", { req: true, mono: true, pathCheck: "file", hint: "The working copy: scans, findings and their history. A few hundred MB per large server." })}
+    ${text("storage.bundles", "Scan bundles", { req: true, mono: true, pathCheck: "dir", hint: "The original, sealed scans. Keep them: they are the evidence behind every finding." })}
+    ${text("storage.evidence", "Evidence packs", { req: true, mono: true, pathCheck: "dir", hint: "The signed reports you hand to auditors." })}
+  </div></div>`;
+
+V.scope = () => {
+  const wk = S.mode === "workstation";
+  const roots = ENV.roots.map(r => ({ path: r.path, note: r.note }));
+  return `<div class="kicker">Step 4 of ${STEPS.length}</div><h1 class="h1">What to scan</h1>
+  <p class="lead">VERA reads permissions only; it never changes a file. A whole-system scan finds the most, including hidden and privileged programs. Choose folders to keep it to data only.</p>
+  <div class="sheet"><h2>On this computer</h2><p class="sub">${win() ? "Leave empty to scan the C: drive." : "Leave empty to scan the whole system (/), which is recommended."}</p>
+  <div style="display:grid;gap:18px">
+    ${listF("scope.roots", "Folders", { ph: win() ? "C:\\ or D:\\Shares" : "/ or /srv", sugg: roots, hint: "Click a suggestion or type a full path and press Enter." })}
+    ${listF("scope.exclude", "Skip", { ph: win() ? "D:\\Backups\\**" : "/mnt/backup/**", hint: "Patterns to leave out. <code>*</code> matches within a folder name, <code>**</code> matches any depth. Use it for backup copies and mirrored volumes." })}
+    ${win() ? "" : listF("scope.include", "Also include", { ph: "/dev/shm", hint: "Paths outside the folders above. <code>/dev/shm</code> is where attackers often hide programs in memory-backed storage." })}
+    <div class="grid2">
+      ${text("scope.depth", "Folder depth limit", { type: "number", min: 1, max: 200, ph: "No limit", hint: "Empty scans everything. A limit makes very deep shares faster but can miss files." })}
+      <div style="padding-top:24px">${toggle("scope.timeline", "Collect the activity timeline", win() ? "Reads the Security event log for permission changes and access." : "Reads auditd, journald, auth.log and login history.", false)}</div>
+    </div>
+  </div></div>
+  ${wk ? `<div class="sheet"><h2>Other servers</h2><p class="sub">VERA copies itself over SSH, scans, brings the sealed results back and removes itself. Nothing is installed on the server. Uses your SSH keys.${ENV.hasSsh ? "" : ` <b style="color:var(--high)">No ssh program was found on this computer.</b>`}</p>
+    ${S.scope.remote.length ? `<table class="tbl"><thead><tr><th style="width:22%">Name</th><th style="width:30%">Address</th><th>Folders</th><th style="width:80px">sudo</th><th></th></tr></thead><tbody>
+    ${S.scope.remote.map((h, i) => `<tr data-f="scope.remote.${i}">
+      <td><input class="inp" data-b="scope.remote.${i}.name" data-t="text" value="${esc(h.name)}" placeholder="db-01"></td>
+      <td><div data-f="scope.remote.${i}.address"><input class="inp mono" data-b="scope.remote.${i}.address" data-t="text" value="${esc(h.address)}" placeholder="auditor@db-01.corp"><div class="msg"></div></div></td>
+      <td><div data-f="scope.remote.${i}.roots"><input class="inp mono" data-b="scope.remote.${i}.roots" data-t="csv" value="${esc((h.roots || []).join(", "))}" placeholder="/ (whole system)"><div class="msg"></div></div></td>
+      <td style="padding-top:9px"><label class="chk"><input type="checkbox" data-b="scope.remote.${i}.sudo" data-t="bool" ${h.sudo ? "checked" : ""}><span>Use</span></label></td>
+      <td><button class="x" type="button" data-del="scope.remote" data-i="${i}" aria-label="Remove server">×</button></td></tr>`).join("")}
+    </tbody></table>` : `<div class="empty">No servers yet.</div>`}
+    <div style="margin-top:12px"><button class="btn small" type="button" data-addrow="remote">+ Add server</button></div>
+    <div class="msg" data-fm="scope.remote"></div>
+    <p class="hint" style="margin-top:12px">With sudo, the server account needs password-less sudo for the copied program only. Without it, VERA records what it could not read.</p></div>` : ""}`;
+};
+
+V.data = () => {
+  const wk = S.mode === "workstation";
+  const hosts = [["", `This computer (${ENV.host})`], ...S.scope.remote.filter(h => h.name).map(h => [h.name, h.name])];
+  return `<div class="kicker">Step 5 of ${STEPS.length}</div><h1 class="h1">Sensitive data and its owners</h1>
+  <p class="lead">Tell VERA which folders hold sensitive data. It scores every finding by the most sensitive data at risk, so a world-readable payroll folder outranks a world-readable temp folder. Subfolders inherit the level. Optional now; it can be done later in the app.</p>
+  <div class="sheet"><h2>Classified folders</h2><p class="sub">The data owner is named in tickets and notifications for findings in that folder.</p>
+  ${S.classification.length ? `<table class="tbl"><thead><tr><th>Folder</th><th style="width:150px">Level</th><th style="width:26%">Data owner</th>${wk ? `<th style="width:18%">Computer</th>` : ""}<th></th></tr></thead><tbody>
+  ${S.classification.map((c, i) => `<tr>
+    <td><div data-f="classification.${i}.path"><input class="inp mono" data-b="classification.${i}.path" data-t="text" value="${esc(c.path)}" placeholder="${win() ? "D:\\Shares\\Finance" : "/srv/finance"}"><div class="msg"></div></div></td>
+    <td><select class="inp" data-b="classification.${i}.level" data-t="text">${LEVELS.map(l => `<option ${c.level === l ? "selected" : ""}>${l}</option>`).join("")}</select></td>
+    <td><div data-f="classification.${i}.owner"><input class="inp" data-b="classification.${i}.owner" data-t="text" value="${esc(c.owner || "")}" placeholder="finance-lead@example.com"><div class="msg"></div></div></td>
+    ${wk ? `<td><select class="inp" data-b="classification.${i}.host" data-t="text">${hosts.map(([v, l]) => `<option value="${esc(v)}" ${c.host === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></td>` : ""}
+    <td><button class="x" type="button" data-del="classification" data-i="${i}" aria-label="Remove">×</button></td></tr>`).join("")}
+  </tbody></table>` : `<div class="empty">No folders classified yet. Everything counts as Internal until you do.</div>`}
+  <div class="msg" data-fm="classification"></div>
+  <div style="display:flex;gap:8px;margin-top:12px"><button class="btn small" type="button" data-addrow="classification">+ Add folder</button>
+  <button class="btn small ghost" type="button" id="csvBtn">Import CSV…</button><input type="file" id="csvFile" accept=".csv,text/csv" hidden></div>
+  <p class="hint" style="margin-top:8px">CSV columns: <code>host,path,level</code> with an optional fourth column <code>owner</code>, and a header row.</p>
+  <div class="lv">
+    <div><b>Public</b>Meant to be seen by anyone.</div>
+    <div><b>Internal</b>Staff only. The default.</div>
+    <div><b>Confidential</b>Named teams: HR, legal, customer data.</div>
+    <div><b>Restricted</b>Highest harm if exposed: payroll, board, keys.</div>
+  </div></div>`;
+};
+
+V.policy = () => `<div class="kicker">Step 6 of ${STEPS.length}</div><h1 class="h1">Access policy</h1>
+  <p class="lead">What your organisation considers normal. VERA raises findings where reality departs from it. The defaults follow common audit practice.</p>
+  <div class="sheet"><h2>Administrators</h2><p class="sub">Members of these groups count as administrators, including through nested groups.</p>
+  <div style="display:grid;gap:18px">
+    ${listF("policy.extraPrivilegedGroups", "Administrator groups", { fixed: ENV.builtInPrivileged, ph: win() ? "Domain Admins, Server Operators…" : "admins, ops…", sugg: (ENV.localGroups || []).filter(g => !ENV.builtInPrivileged.includes(g)).slice(0, 8), hint: "Built-in groups are always included. Add your own, by name." })}
+    <div class="grid2">
+      ${text("policy.privilegedThreshold", "Most administrators expected", { type: "number", min: 0, max: 1000, hint: "More than this on one computer raises a finding." })}
+      ${text("policy.dormantDays", "Dormant after (days)", { type: "number", min: 7, max: 3650, hint: "Enabled accounts unused this long are flagged." })}
+    </div>
+  </div></div>
+  <div class="sheet"><h2>Reviews and exceptions</h2><div style="display:grid;gap:18px">
+    ${text("policy.reviewMaxAgeDays", "Review restricted folders every (days)", { type: "number", min: 7, max: 3650, hint: "Access to Restricted data not reviewed within this period is flagged. 180 days is twice a year." })}
+    ${listF("policy.serviceAccounts", "Service accounts", { ph: "svc-backup, ansible…", hint: "Accounts that run without a person. Password-less sudo is expected for them and not flagged." })}
+    ${listF("policy.boundaries", "Intended permission breaks", { ph: win() ? "D:\\Shares\\HR" : "/srv/hr", hint: "Folders where turning off inherited permissions is deliberate, so it is not reported." })}
+  </div></div>`;
+
+V.ai = () => {
+  const ai = S.ai, p = PROVIDERS[ai.provider] || PROVIDERS.anthropic;
+  return `<div class="kicker">Step 7 of ${STEPS.length}</div><h1 class="h1">AI assistant</h1>
+  <p class="lead">Optional. VERA's findings, ratings and answers never depend on AI. The assistant only writes plain-English explanations and draft summaries, labelled as AI-generated, from evidence VERA has already verified.</p>
+  <div class="sheet">${toggle("ai.enabled", "Use an AI assistant", "Off by default. Choose a provider your organisation has approved.")}</div>
+  ${ai.enabled ? `<div class="sheet"><h2>Provider</h2><p class="sub">Use your organisation's own account or a model you host yourselves.</p>
+    ${cards("ai.provider", Object.entries(PROVIDERS).map(([k, v]) => [k, v.name, v.desc]), "four")}
+    <div class="grid2" style="margin-top:20px">
+      ${text("ai.endpoint", "Endpoint", { mono: true, span: true, req: true })}
+      ${text("ai.model", "Model", { mono: true, req: ai.provider !== "azure-openai", ph: p.modelHint })}
+      ${ai.provider === "openai-compatible" ? secretF("ai.apiKey", "API key", { ph: "Only if your server needs one", hint: "Most local servers need no key." }) : secretF("ai.apiKey", "API key", { ph: ai.provider === "anthropic" ? "sk-ant-…" : "Paste the key", hint: "Stored encrypted on this computer, never in the settings file." })}
+    </div>
+    <div style="margin-top:16px;display:flex;gap:10px;align-items:center"><button class="btn" type="button" id="testAi">Test connection</button><span class="hint">Sends one short request with no evidence in it.</span></div>
+    <div id="aiResult"></div>
+    <div class="sub2">Allowed uses</div>
+    <div style="display:grid;gap:8px">
+      ${["explain:Explain a finding to its data owner", "summary:Draft the executive summary", "timeline:Summarise a timeline of changes"].map(x => { const [k, l] = x.split(":"); return `<label class="chk"><input type="checkbox" data-use="${k}" ${ai.uses.includes(k) ? "checked" : ""}><span>${l}</span></label>`; }).join("")}
+    </div>
+    <div class="sub2">Advanced</div>
+    <div class="grid3">
+      ${text("ai.maxTokens", "Longest answer (tokens)", { type: "number", min: 100, max: 8000 })}
+      ${text("ai.timeoutSeconds", "Timeout (seconds)", { type: "number", min: 5, max: 300 })}
+      ${text("ai.apiKeyEnv", "Or read the key from", { mono: true, ph: "VERA_AI_KEY", hint: "An environment variable, if you manage keys that way." })}
+    </div></div>
+    <div class="sheet"><h2>What leaves this computer</h2><p class="sub">Before anything is sent, VERA replaces the account names found in the scan, computer names, paths, SIDs, IP addresses and key fingerprints with placeholders such as [USER_1], and puts the real values back in the answer. The provider never sees them. Try it:</p>
+    <div class="priv"><textarea class="inp mono" id="redIn" rows="4" spellcheck="false">jsmith can write D:\\Shares\\Finance\\Payroll on ${esc(ENV.host)} through BUILTIN\\Users; last logon from 10.20.4.17</textarea><div class="redact" id="redOut"></div></div></div>` : ""}`;
+};
+
+V.integrations = () => `<div class="kicker">Step 8 of ${STEPS.length}</div><h1 class="h1">Integrations</h1>
+  <p class="lead">Where VERA sends news: chat channels and email for people, your SIEM for the security team, and your ticket system for the work. Each one can be tested from here. Keys and passwords are stored encrypted on this computer.</p>
+  ${S.integrations.map((it, i) => integCard(it, i)).join("")}
+  <div class="sheet"><h2>${S.integrations.length ? "Add another" : "Add an integration"}</h2><p class="sub">Optional. Everything still appears in the app and the CLI.</p>
+  <div class="tiles">${Object.entries(KINDS).map(([k, v]) => `<button type="button" class="tile" data-addint="${k}"><b><span class="ico">${v.ico}</span>${v.name}</b><span>${v.desc}</span></button>`).join("")}</div></div>
+  <div class="sheet"><h2>Network</h2><p class="sub">Used for every outbound call, the AI assistant included.</p>
+  <div class="grid2">
+    ${selectF("network.proxy", "Proxy", [["system", "Use this computer's proxy settings"], ["none", "Connect directly"], ["custom", "Use a specific proxy"]], { rerender: true })}
+    ${text("network.timeoutSeconds", "Timeout (seconds)", { type: "number", min: 5, max: 300 })}
+    ${S.network.proxy === "custom" ? text("network.proxyUrl", "Proxy address", { mono: true, ph: "http://proxy.corp:8080", span: true }) : ""}
+  </div></div>`;
+
+function integCard(it, i) {
+  const k = KINDS[it.kind], p = `integrations.${i}`, sec = it.secret || ("integration." + it.id);
+  const errs = ISSUES.filter(x => x.error && x.field.startsWith(p + ".")).length;
+  const notify = k.notify;
+  let body = "";
+  switch (it.kind) {
+    case "Slack": body = text(`${p}.url`, "Incoming webhook URL", { mono: true, span: true, req: true, ph: "https://hooks.slack.com/services/…", hint: "Slack: Apps › Incoming Webhooks › Add to a channel." }); break;
+    case "Teams": body = text(`${p}.url`, "Workflows webhook URL", { mono: true, span: true, req: true, ph: "https://…logic.azure.com/workflows/…", hint: "In the channel: ⋯ › Workflows › “Post to a channel when a webhook request is received”." }); break;
+    case "Webhook": body = text(`${p}.url`, "URL", { mono: true, span: true, req: true, ph: "https://soar.example.com/hooks/vera" })
+      + secretF(sec, "Signing secret", { path: `${p}.secret`, ph: "Optional", hint: "Signs each body: header X-Vera-Signature: sha256=HMAC." })
+      + text(`${p}.secretHeader`, "Or send the secret in header", { mono: true, ph: "X-Api-Key", hint: "For gateways that expect a key header instead of a signature." }); break;
+    case "SplunkHec": body = text(`${p}.url`, "HEC address", { mono: true, req: true, ph: "https://splunk.corp:8088" })
+      + text(`${p}.index`, "Index", { ph: "Default index for the token" }) + secretF(sec, "HEC token", { path: `${p}.secret`, ph: "00000000-0000-…" }); break;
+    case "Syslog": body = text(`${p}.host`, "Server", { mono: true, req: true, ph: "siem.corp" })
+      + `<div class="grid2">${text(`${p}.port`, "Port", { type: "number", min: 1, max: 65535 })}${selectF(`${p}.protocol`, "Protocol", [["tls", "TLS (encrypted)"], ["tcp", "TCP"], ["udp", "UDP"]])}</div>`; break;
+    case "Email": body = text(`${p}.smtpHost`, "SMTP server", { mono: true, req: true, ph: "smtp.office365.com" })
+      + `<div class="grid2">${text(`${p}.smtpPort`, "Port", { type: "number", min: 1, max: 65535, hint: "587 with STARTTLS." })}<div style="padding-top:24px">${toggle(`${p}.startTls`, "STARTTLS encryption", "", false)}</div></div>`
+      + text(`${p}.from`, "From", { req: true, ph: "vera@example.com" })
+      + field("To", `<input class="inp" data-b="${p}.to" data-t="csv" value="${esc((it.to || []).join(", "))}" placeholder="security-team@example.com, it-ops@example.com">`, { path: `${p}.to`, hint: "Separate addresses with commas." })
+      + text(`${p}.username`, "SMTP user", { ph: "Empty if the server needs no sign-in" }) + secretF(sec, "SMTP password", { path: `${p}.secret` }); break;
+    case "Jira": body = text(`${p}.url`, "Jira address", { mono: true, req: true, ph: "https://yourcompany.atlassian.net" })
+      + `<div class="grid2">${text(`${p}.projectKey`, "Project key", { req: true, ph: "SEC" })}${text(`${p}.issueType`, "Issue type", { req: true, ph: "Task" })}</div>`
+      + text(`${p}.username`, "Account email", { ph: "Empty for a Data Center personal access token", hint: "Jira Cloud: the account's email and an API token from id.atlassian.com › Security." })
+      + secretF(sec, "API token", { path: `${p}.secret` }); break;
+    case "ServiceNow": body = text(`${p}.url`, "Instance address", { mono: true, req: true, ph: "https://yourcompany.service-now.com" })
+      + `<div class="grid2">${text(`${p}.table`, "Table", { mono: true, req: true, ph: "incident", hint: "incident, or sn_si_incident with Security Incident Response." })}${text(`${p}.assignmentGroup`, "Assignment group", { ph: "Information Security" })}</div>`
+      + text(`${p}.username`, "Integration user", { req: true }) + secretF(sec, "Password", { path: `${p}.secret` }); break;
+  }
+  const routing = notify
+    ? `<div class="sub2">When to send</div><div class="grid2">
+        ${selectF(`${p}.minRating`, "New findings rated", RATINGS.map(r => [r, r + " and above"]))}
+        <div style="display:grid;gap:8px;padding-top:22px">${check(`${p}.onVerified`, "A fix is verified")}${check(`${p}.onFailed`, "A fix fails verification or a finding reopens")}${check(`${p}.onScanCompleted`, "Every scan completes (summary)")}</div></div>`
+    : `<div class="sub2">Tickets</div><div class="grid2">
+        ${selectF(`${p}.minRating`, "Create a ticket for new findings rated", RATINGS.map(r => [r, r + " and above"]))}
+        ${text(`${p}.maxTickets`, "Most tickets per run", { type: "number", min: 1, max: 500, hint: "Stops a first scan from flooding the queue; the rest stay in VERA." })}</div>
+        <p class="hint">A ticket names the finding, its rating, the folder and its data owner, and the fix. Closing the ticket does not close the finding: only a scan that shows the fix does.</p>`;
+  return `<section class="integ${it._open ? " open" : ""}" data-int="${i}">
+    <header data-toggleint="${i}"><span class="ico">${k.ico}</span><div class="t"><b>${esc(it.name || k.name)}</b><span>${k.name}${it.enabled ? "" : " · paused"}</span></div>
+      <span class="st ${errs ? "e" : ""}">${errs ? `${errs} to fix` : it._test ? (it._test.ok ? "Tested ✓" : "Test failed") : ""}</span><span class="chev">›</span></header>
+    <div class="body"><div style="display:grid;gap:16px;padding-top:14px">
+      <div class="grid2">${text(`${p}.name`, "Name", { req: true })}<div style="padding-top:24px">${toggle(`${p}.enabled`, "Enabled", "", false)}</div></div>
+      ${body}${routing}
+      <div style="display:flex;gap:8px;align-items:center"><button class="btn" type="button" data-testint="${i}">${it.kind === "Jira" || it.kind === "ServiceNow" ? "Test sign-in" : "Send test message"}</button><span class="sp" style="flex:1"></span><button class="btn ghost small" type="button" data-del="integrations" data-i="${i}">Remove</button></div>
+      <div data-intres="${i}">${it._test ? resultHtml(it._test) : ""}</div>
+    </div></div></section>`;
+}
+const resultHtml = r => `<div class="result ${r.ok ? "ok" : "no"}"><span class="m">${r.ok ? "✓" : "✗"}</span><span>${esc(r.message)}</span></div>`;
+
+V.reports = () => `<div class="kicker">Step 9 of ${STEPS.length}</div><h1 class="h1">Reports and evidence</h1>
+  <p class="lead">An evidence pack is a folder of reports, the original scans and a checksum file. Signing it lets anyone prove later that nothing in it was changed after VERA produced it.</p>
+  <div class="sheet"><div style="display:grid;gap:18px">
+    ${text("reports.organisation", "Name on reports", { ph: S.organization.name || "Your organisation name", hint: "Empty uses the organisation name." })}
+    ${toggle("reports.sign", "Sign scans and evidence packs", "Recommended. Uses an ECDSA P-256 key kept on this computer.")}
+    ${S.reports.sign ? text("reports.signingKey", "Signing key", { mono: true, pathCheck: "file", hint: "Setup creates the key if this file does not exist, with a matching <code>.pub.pem</code> public key to give your auditors. Only administrators can read the private key." }) : ""}
+  </div></div>`;
+
+V.schedule = () => {
+  const s = S.schedule;
+  const desc = s.frequency === "daily" ? `Every day at ${s.time}` : s.frequency === "monthly" ? `On day ${s.dayOfMonth} of every month at ${s.time}` : `Every ${s.day} at ${s.time}`;
+  return `<div class="kicker">Step 10 of ${STEPS.length}</div><h1 class="h1">Schedule</h1>
+  <p class="lead">Regular scans are what make VERA's verification work: a fix is confirmed by the next scan, and a change is caught by comparing scans.</p>
+  <div class="sheet">${toggle("schedule.enabled", "Scan on a schedule", win() ? "Runs from Task Scheduler as SYSTEM, whether or not anyone is signed in." : "Runs from a systemd timer as root.")}</div>
+  ${s.enabled ? `<div class="sheet"><div style="display:grid;gap:18px">
+    <div class="f"><span class="lbl">How often</span>${seg("schedule.frequency", [["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"]])}</div>
+    <div class="grid3">
+      ${s.frequency === "weekly" ? selectF("schedule.day", "Day", DAYS.map(d => [d, d])) : ""}
+      ${s.frequency === "monthly" ? text("schedule.dayOfMonth", "Day of month", { type: "number", min: 1, max: 28 }) : ""}
+      ${text("schedule.time", "Time", { type: "time", hint: "Local time. A quiet hour is best; a full scan reads every folder." })}
+    </div>
+    ${toggle("schedule.evidencePack", "Write a signed evidence pack after each run", "Keeps a dated record for auditors without anyone remembering to make one.", false)}
+    <div class="banner i"><b>${esc(desc)}.</b> Each run: ${S.mode === "workstation" && S.scope.remote.length ? `scan this computer and ${S.scope.remote.length} server${S.scope.remote.length > 1 ? "s" : ""}` : "scan this computer"}, update findings, verify fixes${S.integrations.length ? ", notify your integrations" : ""}${s.evidencePack ? ", write the evidence pack" : ""}.</div>
+  </div></div>` : ""}`;
+};
+
+V.review = () => {
+  const errs = ISSUES.filter(i => i.error), warns = ISSUES.filter(i => !i.error);
+  const row = (label, val, st) => `<dt>${label}</dt><dd>${val}</dd><dd><button class="link" type="button" data-go="${st}">Edit</button></dd>`;
+  const ai = S.ai.enabled ? `${PROVIDERS[S.ai.provider]?.name}${S.ai.model ? ` · <code>${esc(S.ai.model)}</code>` : ""}` : "Off";
+  const roots = S.scope.roots.length ? S.scope.roots.map(r => `<code>${esc(r)}</code>`).join(", ") : (win() ? "<code>C:\\</code>" : "the whole system (<code>/</code>)");
+  return `<div class="kicker">Step 11 of ${STEPS.length}</div><h1 class="h1">${APPLIED ? "" : "Review and apply"}</h1>
+  ${APPLIED ? appliedView() : `
+  <p class="lead">Check the summary, then apply. Applying again later is always safe; it updates the same files.</p>
+  ${errs.length ? `<div class="banner e"><b>${errs.length} thing${errs.length > 1 ? "s" : ""} to fix before applying</b><ul>${errs.map(i => `<li><button class="link" type="button" data-go="${i.step}">${esc(STEPS.find(s => s.id === i.step)?.name)}</button>: ${esc(i.message)}</li>`).join("")}</ul></div>` : ""}
+  ${warns.length ? `<div class="banner"><b>Worth knowing</b><ul>${warns.map(i => `<li>${esc(i.message)}</li>`).join("")}</ul></div>` : ""}
+  <dl class="summary" style="margin-bottom:18px">
+    ${row("Organisation", `${esc(S.organization.name || "—")}${S.organization.department ? " · " + esc(S.organization.department) : ""}`, "organization")}
+    ${row("Database", `<code>${esc(S.storage.database)}</code>`, "storage")}
+    ${row("Scans", `${roots}${S.mode === "workstation" ? ` and ${S.scope.remote.length} server${S.scope.remote.length === 1 ? "" : "s"}` : ""}`, "scope")}
+    ${row("Classified folders", S.classification.length ? `${S.classification.length}: ${S.classification.slice(0, 3).map(c => `${esc(c.path)} (${c.level})`).join(", ")}${S.classification.length > 3 ? "…" : ""}` : "None yet", "data")}
+    ${row("Policy", `Over ${S.policy.privilegedThreshold} admins flagged · dormant after ${S.policy.dormantDays} days · reviews every ${S.policy.reviewMaxAgeDays} days`, "policy")}
+    ${row("AI assistant", ai, "ai")}
+    ${row("Integrations", S.integrations.length ? S.integrations.map(i => esc(i.name || KINDS[i.kind].name)).join(", ") : "None", "integrations")}
+    ${row("Evidence", S.reports.sign ? "Signed" : "Not signed", "reports")}
+    ${row("Schedule", S.schedule.enabled ? esc(scheduleText()) : "Off", "schedule")}
+  </dl>
+  <div class="sheet"><h2>What Apply will do</h2><p class="sub">In this order. Each step reports its result.</p><ul class="plan" id="plan"><li><span class="m"></span><span><div class="skeleton" style="width:200px"></div></span></li></ul></div>
+  <div class="sheet"><div class="tabs" id="pvTabs"><button class="sel" type="button" data-pv="settings">settings.json</button><button type="button" data-pv="schedule">Schedule</button></div><div class="copy"><pre class="code" id="pv">…</pre></div>
+  <p class="hint" style="margin-top:8px">Secrets never appear here: the settings name them, and they are stored separately${win() ? ", encrypted with Windows DPAPI" : ", readable only by " + esc(ENV.elevated ? "root" : ENV.user)}.</p></div>`}`;
+};
+
+function scheduleText() { const s = S.schedule; return s.frequency === "daily" ? `Every day at ${s.time}` : s.frequency === "monthly" ? `Day ${s.dayOfMonth} of each month at ${s.time}` : `Every ${s.day} at ${s.time}`; }
+
+function appliedView() {
+  const a = APPLIED, ok = a.ok;
+  return `<div class="done-hero">${ok ? `<div class="mark">✓</div>` : ""}<h1 class="h1" style="margin-top:0">${ok ? "VERA is set up" : "Setup finished with problems"}</h1>
+    <p class="lead">${ok ? "Settings are saved. Every VERA command, the desktop app and the scheduled scan now use them." : "The steps marked ✗ did not complete. Fix the cause and press Apply again; completed steps are safe to repeat."}</p></div>
+  <div class="sheet"><h2>What was done</h2><ul class="plan">${a.results.map(r => `<li class="${r.ok ? "ok" : "no"}"><span class="m">${r.ok ? "✓" : "✗"}</span><span><b>${esc(r.title)}</b><span>${esc(r.message)}</span>${r.command ? `<div class="copy" style="margin-top:8px"><pre class="code">${esc(r.command)}</pre><button class="btn small" type="button" data-copy="${esc(r.command)}">Copy</button></div>` : ""}</span></li>`).join("")}</ul></div>
+  <div class="sheet"><h2>Next</h2><p class="sub">In a terminal${win() ? " (PowerShell, as administrator, in the VERA folder)" : ""}:</p><div class="copy"><pre class="code">${esc((a.next || []).join("\n"))}</pre><button class="btn small" type="button" data-copy="${esc((a.next || []).join("\n"))}">Copy</button></div>
+  <div style="margin-top:16px;display:flex;gap:10px"><button class="btn primary" type="button" id="closeBtn">Close setup</button><button class="btn" type="button" data-go="welcome" id="againBtn">Change something</button></div></div>`;
+}
+
+/* ───────── rendering ───────── */
+function render(focusPath) {
+  const st = STEPS[step];
+  const main = $("#main");
+  const html = V[st.id]();
+  const doIt = () => { main.innerHTML = `<div class="view">${html}</div>`; afterRender(st.id); paintIssues(); if (focusPath) { const el = $(`[data-list="${focusPath}"]`) || $(`[data-b="${focusPath}"]`); el?.focus(); } };
+  doIt();
+  renderRail();
+  $("#back").disabled = step === 0;
+  $("#next").textContent = st.id === "review" ? (APPLIED ? "Done" : "Apply") : "Continue";
+  $("#next").className = "btn " + (st.id === "review" ? "blue" : "primary");
+  $("#next").style.display = st.id === "review" && APPLIED ? "none" : "";
+  $("#where").textContent = `${step + 1} of ${STEPS.length}`;
+}
+function renderRail() {
+  $("#steps").innerHTML = STEPS.map((s, i) => {
+    const n = issuesFor(s.id).filter(x => x.error).length;
+    const shown = visited.has(i) && i !== step;
+    const cls = [i === step ? "on" : "", shown && n ? "bad" : "", shown && !n ? "done" : ""].join(" ");
+    return `<li class="${cls}"><button type="button" data-go="${s.id}"><span class="num">${shown && !n ? "✓" : i + 1}</span><span class="nm">${s.name}</span>${shown && n ? `<span class="cnt">${n}</span>` : ""}</button></li>`;
+  }).join("");
+  $("#prog").style.width = `${Math.round(100 * visited.size / STEPS.length)}%`;
+}
+function paintIssues() {
+  const st = STEPS[step].id;
+  $$("[data-f]").forEach(el => { el.classList.remove("err"); const m = $(":scope > .msg", el); if (m) { m.textContent = ""; m.className = "msg"; } });
+  $$("[data-fm]").forEach(m => { m.textContent = ""; m.className = "msg"; });
+  for (const i of issuesFor(st)) {
+    const show = !i.error || touchedUnder(i.field) || shownErrorsFor.has(st);
+    if (!show) continue;
+    let el = null, m = null;
+    const parts = i.field.split(".");
+    for (let n = parts.length; n > 0 && !m; n--) {
+      const key = parts.slice(0, n).join(".");
+      el = $(`[data-f="${CSS.escape(key)}"]`);
+      m = (el && $(":scope > .msg", el)) || $(`[data-fm="${CSS.escape(key)}"]`);
+    }
+    if (!m) continue;
+    m.textContent = (m.textContent ? m.textContent + " · " : "") + i.message;
+    if (!m.classList.contains("e")) m.className = "msg " + (i.error ? "e" : "w");
+    if (el && i.error) el.classList.add("err");
+  }
+}
+const touchedUnder = f => [...touched].some(t => t && (f === t || f.startsWith(t + ".") || t.startsWith(f + ".")));
+const touched = new Set(), shownErrorsFor = new Set();
+
+let vTimer = null;
+function validateSoon(ms = 220) { clearTimeout(vTimer); vTimer = setTimeout(validate, ms); }
+async function validate() {
+  ISSUES = await api("/api/validate", { settings: clean(), secrets: SECRETS });
+  paintIssues(); renderRail();
+  if (STEPS[step].id === "integrations") $$(".integ").forEach(c => { const i = +c.dataset.int, p = `integrations.${i}.`; const n = ISSUES.filter(x => x.error && x.field.startsWith(p)).length; const st = $(".st", c); if (n) { st.textContent = `${n} to fix`; st.className = "st e"; } else if (!S.integrations[i]?._test) { st.textContent = ""; st.className = "st"; } });
+}
+/* the settings as sent to the server: no UI-only fields */
+function clean() { return JSON.parse(JSON.stringify(S, (k, v) => (k.startsWith("_") ? undefined : v))); }
+
+/* ───────── per-step behaviour ───────── */
+function afterRender(id) {
+  $$("[data-pc]").forEach(inp => { let t; const run = () => pathCheck(inp); inp.addEventListener("input", () => { clearTimeout(t); t = setTimeout(run, 350); }); if (inp.value) run(); });
+  if (id === "ai" && S.ai.enabled) { redact(); $("#redIn")?.addEventListener("input", () => { clearTimeout(rTimer); rTimer = setTimeout(redact, 250); }); }
+  if (id === "data") { $("#csvBtn").onclick = () => $("#csvFile").click(); $("#csvFile").onchange = importCsv; }
+  if (id === "review" && !APPLIED) loadPlan();
+  if (id === "review" && APPLIED) { $("#closeBtn").onclick = closeSetup; $("#againBtn").onclick = () => { APPLIED = null; go(0); }; }
+}
+async function pathCheck(inp) {
+  const wrap = inp.closest("[data-f]");
+  let out = $(":scope > .pcres", wrap);
+  if (!out) { out = document.createElement("div"); out.className = "hint pcres"; inp.after(out); }
+  if (!inp.value) { out.textContent = ""; return; }
+  const r = await api("/api/check-path", { path: inp.value, directory: inp.dataset.pc === "dir" });
+  out.textContent = r.message;
+  out.style.color = !r.absolute || !r.writable ? "var(--crit)" : "";
+}
+let rTimer;
+async function redact() {
+  const src = $("#redIn"); if (!src) return;
+  const r = await api("/api/redact", { text: src.value, names: ["jsmith"] });
+  $("#redOut").innerHTML = esc(r.text).replace(/\[[A-Z]+_\d+\]/g, m => `<mark>${m}</mark>`);
+}
+function importCsv(e) {
+  const f = e.target.files[0]; if (!f) return;
+  f.text().then(t => {
+    const rows = t.split(/\r?\n/).slice(1).map(l => l.split(",").map(x => x.trim())).filter(r => r.length >= 3 && r[1]);
+    let n = 0;
+    for (const r of rows) {
+      const lvl = LEVELS.find(l => l.toLowerCase() === r[2].toLowerCase()); if (!lvl) continue;
+      const host = r[0] && r[0].toLowerCase() !== ENV.host.toLowerCase() ? r[0] : "";
+      if (S.classification.some(c => c.path === r[1] && c.host === host)) continue;
+      S.classification.push({ host, path: r[1], level: lvl, owner: r[3] || "" }); n++;
+    }
+    toast(`${n} folder${n === 1 ? "" : "s"} imported`); render(); validateSoon(0);
+  });
+  e.target.value = "";
+}
+async function loadPlan() {
+  const p = await api("/api/plan", { settings: clean(), secrets: SECRETS });
+  $("#plan").innerHTML = p.actions.map(a => `<li data-act="${a.id}"><span class="m"></span><span><b>${esc(a.title)}</b><span>${esc(a.detail)}</span></span></li>`).join("");
+  const show = k => { $("#pv").textContent = k === "settings" ? p.preview.settings : (p.preview.schedule || "Scheduling is off."); $$("#pvTabs button").forEach(b => b.classList.toggle("sel", b.dataset.pv === k)); };
+  $$("#pvTabs button").forEach(b => b.onclick = () => show(b.dataset.pv)); show("settings");
+}
+async function apply() {
+  shownErrorsFor.add("review");
+  STEPS.forEach((_, i) => visited.add(i));
+  await validate();
+  if (ISSUES.some(i => i.error)) { render(); toast("Fix the items listed first"); return; }
+  const btn = $("#next"); btn.disabled = true; btn.innerHTML = `<span class="spin"></span>Applying`;
+  $$("#plan li").forEach((li, i) => setTimeout(() => li.classList.add("run"), i * 90));
+  try {
+    const r = await api("/api/apply", { settings: clean(), secrets: SECRETS });
+    if (r.issues) { ISSUES = r.issues; render(); return; }
+    APPLIED = r; SECRETS = {};
+    ENV = (await api("/api/state")).environment;
+    render();
+  } catch (e) { toast(e.message); }
+  finally { btn.disabled = false; }
+}
+async function closeSetup() {
+  await api("/api/close");
+  document.body.innerHTML = `<div style="max-width:560px;margin:18vh auto;padding:0 24px;font:15px/1.6 var(--sans);color:var(--ink)"><h1 style="font-weight:500;font-size:24px;margin-bottom:8px">Setup closed</h1><p style="color:var(--muted)">You can close this tab. Run <code>vera setup</code> again any time to change the settings.</p></div>`;
+}
+
+/* ───────── events (delegated) ───────── */
+function go(target) {
+  const i = typeof target === "number" ? target : STEPS.findIndex(s => s.id === target);
+  if (i < 0) return;
+  shownErrorsFor.add(STEPS[step].id);
+  step = i; visited.add(i);
+  if (document.startViewTransition) document.startViewTransition(() => render()); else render();
+  window.scrollTo({ top: 0, behavior: "instant" });
+  history.replaceState(null, "", `?t=${TOKEN}#${STEPS[i].id}`);
+}
+function readInput(el) {
+  const t = el.dataset.t, v = el.type === "checkbox" ? el.checked : el.value;
+  if (t === "int") return v === "" ? null : Number(v);
+  if (t === "bool") return !!v;
+  if (t === "csv") return String(v).split(",").map(x => x.trim()).filter(Boolean);
+  return v;
+}
+document.addEventListener("input", e => {
+  const el = e.target;
+  if (el.dataset.b) {
+    set(el.dataset.b, readInput(el));
+    touched.add(el.dataset.b);
+    if (el.dataset.b.startsWith("integrations.") && el.dataset.b.endsWith(".name")) { const c = el.closest(".integ"); if (c) $(".t b", c).textContent = el.value || "Untitled"; }
+    if (el.hasAttribute("data-rr")) { render(); }
+    validateSoon();
+  } else if (el.dataset.s) { SECRETS[el.dataset.s] = el.value; touched.add(el.closest("[data-f]")?.dataset.f); validateSoon(); }
+  else if (el.dataset.use) { S.ai.uses = $$("[data-use]").filter(x => x.checked).map(x => x.dataset.use); validateSoon(); }
+});
+document.addEventListener("change", e => { if (e.target.dataset.b && e.target.tagName === "SELECT" && e.target.hasAttribute("data-rr")) render(); });
+document.addEventListener("keydown", e => {
+  const el = e.target;
+  if (el.dataset.list && (e.key === "Enter" || e.key === ",")) {
+    e.preventDefault();
+    const v = el.value.trim(); if (!v) return;
+    const list = get(el.dataset.list) || []; if (!list.includes(v)) list.push(v);
+    set(el.dataset.list, list); touched.add(el.dataset.list); render(el.dataset.list); validateSoon(0);
+  } else if (el.dataset.list && e.key === "Backspace" && !el.value) {
+    const list = get(el.dataset.list) || []; if (list.length) { list.pop(); render(el.dataset.list); validateSoon(0); }
+  } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); $("#next").click(); }
+});
+document.addEventListener("focusout", e => {
+  const el = e.target;
+  // a half-typed entry is kept when the field loses focus; render after the click that moved focus has finished
+  if (el.dataset?.list && el.value.trim()) {
+    const path = el.dataset.list, v = el.value.trim(); el.value = "";
+    const list = get(path) || []; if (!list.includes(v)) list.push(v); set(path, list);
+    setTimeout(() => { render(); validateSoon(0); }, 0);
+  }
+});
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button,[data-toggleint]"); if (!b) return;
+  const d = b.dataset;
+  if (d.go) go(d.go);
+  else if (d.pick) {
+    set(d.pick, d.v); touched.add(d.pick);
+    if (d.pick === "ai.provider") { const p = PROVIDERS[d.v]; S.ai.endpoint = p.endpoint; S.ai.model = p.model; }
+    render(); validateSoon(0);
+  }
+  else if (d.rm) { const l = get(d.rm); l.splice(+d.i, 1); render(); validateSoon(0); }
+  else if (d.add) { const l = get(d.add) || []; l.push(d.v); set(d.add, l); render(); validateSoon(0); }
+  else if (d.del) { get(d.del).splice(+d.i, 1); render(); validateSoon(0); }
+  else if (d.addrow === "remote") { S.scope.remote.push({ name: "", address: "", sudo: true, roots: [] }); render(); $$("[data-b$='.name']").pop()?.focus(); }
+  else if (d.addrow === "classification") { S.classification.push({ host: "", path: "", level: "Restricted", owner: "" }); render(); $$("[data-b$='.path']").pop()?.focus(); }
+  else if (d.addint) {
+    const id = uid(), k = KINDS[d.addint];
+    S.integrations.forEach(i => i._open = false);
+    S.integrations.push({ id, kind: d.addint, name: k.name, enabled: true, secret: `integration.${id}`, url: "", username: "", smtpHost: "", smtpPort: 587, startTls: true, from: "", to: [], host: "", port: d.addint === "Syslog" ? 6514 : 514, protocol: "tls", projectKey: "", issueType: "Task", table: "incident", assignmentGroup: "", index: "", secretHeader: "", minRating: k.notify ? "High" : "Critical", onVerified: true, onFailed: true, onScanCompleted: false, maxTickets: 25, _open: true });
+    render(); validateSoon(0);
+    $$(".integ").pop()?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  else if (d.toggleint) { const it = S.integrations[+d.toggleint]; it._open = !it._open; b.closest(".integ").classList.toggle("open", it._open); }
+  else if (d.testint) {
+    const i = +d.testint, it = S.integrations[i], box = $(`[data-intres="${i}"]`);
+    b.disabled = true; const t = b.textContent; b.innerHTML = `<span class="spin"></span>Testing`;
+    const r = await api("/api/test/integration", { settings: clean(), integration: clean().integrations[i], secrets: SECRETS }).catch(x => ({ ok: false, message: x.message }));
+    it._test = r; box.innerHTML = resultHtml(r); b.disabled = false; b.textContent = t;
+    const st = $(".st", b.closest(".integ")); st.textContent = r.ok ? "Tested ✓" : "Test failed"; st.className = "st" + (r.ok ? "" : " e");
+  }
+  else if (b.id === "testAi") {
+    b.disabled = true; b.innerHTML = `<span class="spin"></span>Testing`;
+    const r = await api("/api/test/ai", { settings: clean(), secrets: SECRETS }).catch(x => ({ ok: false, message: x.message }));
+    $("#aiResult").innerHTML = resultHtml(r); b.disabled = false; b.textContent = "Test connection";
+  }
+  else if (d.show) { const i = document.getElementById(d.show); i.type = i.type === "password" ? "text" : "password"; b.textContent = i.type === "password" ? "Show" : "Hide"; }
+  else if (d.copy != null) { navigator.clipboard?.writeText(d.copy).then(() => toast("Copied")); }
+});
+$("#back").onclick = () => step > 0 && go(step - 1);
+$("#next").onclick = () => STEPS[step].id === "review" ? apply() : go(step + 1);
+$("#exportBtn").onclick = async () => {
+  const r = await api("/api/export", { settings: clean() });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([r.text], { type: "application/json" })); a.download = r.name; a.click();
+  toast("Setup file downloaded. It holds no secrets.");
+};
+$("#importBtn").onclick = () => $("#importFile").click();
+$("#importFile").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = await api("/api/import", { text: await f.text() });
+  if (!r.ok) { toast(r.message); return; }
+  S = r.settings; normalise(); toast("Setup file loaded. Review each step, then apply."); go(1); validateSoon(0);
+  e.target.value = "";
+};
+$("#themeBtn").onclick = () => {
+  const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark";
+};
+
+/* ───────── start ───────── */
+function normalise() {
+  S.scope.remote ||= []; S.scope.roots ||= []; S.scope.exclude ||= []; S.scope.include ||= [];
+  S.classification ||= []; S.integrations ||= []; S.ai.uses ||= [];
+  S.integrations.forEach(i => { i.to ||= []; i.secret ||= `integration.${i.id}`; });
+  for (const c of S.classification) c.owner ??= "";
+}
+(async () => {
+  try {
+    const st = await api("/api/state");
+    ENV = st.environment; S = st.settings; EXISTING = st.existing; ENV.error = st.error;
+    normalise();
+    $("#machine").innerHTML = `<span class="dot"></span>${esc(ENV.host)} · ${esc(ENV.platform)} · <span class="${ENV.elevated ? "" : "warn"}">${ENV.elevated ? (win() ? "Administrator" : "root") : "standard rights"}</span>`;
+    const h = location.hash.slice(1), i = STEPS.findIndex(s => s.id === h);
+    if (i > 0 && EXISTING) { step = i; for (let k = 0; k <= i; k++) visited.add(k); }
+    render();
+    ISSUES = await api("/api/validate", { settings: clean(), secrets: SECRETS });
+    renderRail();
+  } catch (e) {
+    $("#main").innerHTML = `<div class="banner e">${esc(e.message)}</div>`;
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Vera.Engine</RootNamespace>
+    <Description>Pure decision engine: effective access (Windows and POSIX), rules, scoring, lifecycle, diff, Discovery. No OS calls.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vera.Core\Vera.Core.csproj" />
+  </ItemGroup>
+</Project>

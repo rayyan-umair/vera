@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Vera.Setup</RootNamespace>
+    <Description>Settings, secret store, the setup wizard (a local web UI served on the loopback address) and unattended setup. No packages.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="wizard.html" LogicalName="wizard.html" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vera.Core\Vera.Core.csproj" />
+    <ProjectReference Include="..\Vera.Engine\Vera.Engine.csproj" />
+    <ProjectReference Include="..\Vera.Data\Vera.Data.csproj" />
+    <ProjectReference Include="..\Vera.Bundle\Vera.Bundle.csproj" />
+    <ProjectReference Include="..\Vera.Ai\Vera.Ai.csproj" />
+    <ProjectReference Include="..\Vera.Integrations\Vera.Integrations.csproj" />
+  </ItemGroup>
+</Project>

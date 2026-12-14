@@ -1,0 +1,11 @@
+{
+  "entries": [
+    { "rule": "R01", "platform": "Linux", "path": "/proc/**", "reason": "Kernel pseudo-files" },
+    { "rule": "R01", "platform": "Linux", "path": "/sys/**", "reason": "Kernel pseudo-files" },
+    { "rule": "R01", "platform": "Linux", "path": "/dev/**", "reason": "Device nodes; /dev/shm is covered by R19 and R20" },
+    { "rule": "R01", "platform": "Linux", "path": "/run/**", "reason": "Runtime sockets and locks" },
+    { "rule": "R01", "platform": "Linux", "path": "/var/lib/php/sessions", "reason": "Distribution default (sticky)" },
+    { "rule": "R15", "platform": "Linux", "path": "/snap/**", "reason": "Snap packages are verified by snapd" },
+    { "rule": "R21", "platform": "Linux", "path": "/sys/firmware/**", "reason": "Firmware variables" }
+  ]
+}

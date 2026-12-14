@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Vera.Ai</RootNamespace>
+    <Description>Optional explanation layer. Off by default. Reads redacted evidence only; has no write path to findings.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vera.Core\Vera.Core.csproj" />
+  </ItemGroup>
+</Project>

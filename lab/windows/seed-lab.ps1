@@ -1,0 +1,120 @@
+#Requires -RunAsAdministrator
+<#
+  VERA Windows lab (section 11.1). Seeds one problem per Windows rule, plus negative controls.
+  Target: a disposable Windows Server 2022 or Windows 11 VM. Never run on a real server.
+  Idempotent: run again to restore the seeded state. Undo with reset-lab.ps1.
+  The same objects and descriptors exist as a fixture in src/Vera.Lab/WindowsLab.cs, so tests run without Windows.
+#>
+$ErrorActionPreference = 'Stop'
+function Say($m) { Write-Host "■ $m" -ForegroundColor DarkGreen }
+function Grant($path, $who, $rights, [switch]$Deny, [switch]$ThisOnly) {
+    $acl = Get-Acl $path
+    $inh = if ($ThisOnly) { 'None' } else { 'ContainerInherit,ObjectInherit' }
+    $type = if ($Deny) { 'Deny' } else { 'Allow' }
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($who, $rights, $inh, 'None', $type)))
+    Set-Acl $path $acl
+}
+function Audit($path) {
+    $acl = Get-Acl $path -Audit
+    $acl.AddAuditRule((New-Object Security.AccessControl.FileSystemAuditRule('Everyone', 'Write,Delete,ChangePermissions', 'ContainerInherit,ObjectInherit', 'None', 'Success')))
+    Set-Acl $path $acl
+}
+function Protect($path) { $acl = Get-Acl $path; $acl.SetAccessRuleProtection($true, $true); Set-Acl $path $acl }
+
+# ── accounts and groups ──
+$pw = ConvertTo-SecureString 'Lab-Only-Passw0rd!' -AsPlainText -Force
+foreach ($u in 'John','Sarah','Mike','Old-Temp','Contractor1','svc-deploy','it-amir','it-beth','it-chen','it-dana','it-eli') {
+    if (-not (Get-LocalUser $u -ErrorAction SilentlyContinue)) { New-LocalUser $u -Password $pw -PasswordNeverExpires | Out-Null }
+}
+foreach ($g in 'Finance-Users','Payroll-Access','HR-Users','Contractors','Lab-Admins') {
+    if (-not (Get-LocalGroup $g -ErrorAction SilentlyContinue)) { New-LocalGroup $g | Out-Null }
+}
+function Member($g, $m) { if (-not (Get-LocalGroupMember $g -Member $m -ErrorAction SilentlyContinue)) { Add-LocalGroupMember $g -Member $m } }
+Member 'Finance-Users' 'John'; Member 'Finance-Users' 'Old-Temp'; Member 'HR-Users' 'Sarah'; Member 'Contractors' 'Contractor1'
+Member 'Payroll-Access' 'Finance-Users'          # nested: John → Finance-Users → Payroll-Access
+foreach ($a in 'it-amir','it-beth','it-chen','it-dana','it-eli') { Member 'Lab-Admins' $a }
+Member 'Administrators' 'Lab-Admins'; Member 'Administrators' 'svc-deploy'   # 7 effective admins → R11
+Disable-LocalUser 'Old-Temp'                                                  # disabled, still in Finance-Users → R12
+Say 'accounts, groups and nesting'
+
+# ── folders ──
+Remove-Item C:\Lab, C:\Tools -Recurse -Force -ErrorAction SilentlyContinue
+New-Item C:\Lab -ItemType Directory | Out-Null
+Protect C:\Lab
+$acl = Get-Acl C:\Lab; $acl.Access | Where-Object { $_.IdentityReference -notmatch 'SYSTEM|Administrators|Users$' } | ForEach-Object { $acl.RemoveAccessRule($_) | Out-Null }; Set-Acl C:\Lab $acl
+
+New-Item C:\Lab\Shared -ItemType Directory | Out-Null
+Grant C:\Lab\Shared 'Everyone' 'Modify'                                       # → R01, 200 inheriting subfolders
+1..200 | ForEach-Object { New-Item ("C:\Lab\Shared\team-{0:000}" -f $_) -ItemType Directory | Out-Null }
+if (Get-SmbShare 'Shared$' -ErrorAction SilentlyContinue) { Remove-SmbShare 'Shared$' -Force }
+New-SmbShare -Name 'Shared$' -Path C:\Lab\Shared -FullAccess 'Everyone' | Out-Null   # → R04
+
+New-Item C:\Lab\Board -ItemType Directory | Out-Null
+Protect C:\Lab\Board
+$acl = Get-Acl C:\Lab\Board; $acl.Access | Where-Object { $_.IdentityReference -match 'Users$' } | ForEach-Object { $acl.RemoveAccessRule($_) | Out-Null }; Set-Acl C:\Lab\Board $acl
+Grant C:\Lab\Board 'NT AUTHORITY\Authenticated Users' 'ReadAndExecute'        # → R02 (Restricted: Critical)
+'minutes-2026-q3.pdf','minutes-2026-q4.pdf','acquisition-shortlist.xlsx' | ForEach-Object { Set-Content "C:\Lab\Board\$_" 'board material' }
+Audit C:\Lab\Board
+
+New-Item C:\Lab\Finance -ItemType Directory | Out-Null
+Grant C:\Lab\Finance 'Finance-Users' 'ReadAndExecute'
+New-Item C:\Lab\Finance\Payroll -ItemType Directory | Out-Null
+Protect C:\Lab\Finance\Payroll
+$acl = Get-Acl C:\Lab\Finance\Payroll; $acl.Access | Where-Object { $_.IdentityReference -notmatch 'SYSTEM|Administrators' } | ForEach-Object { $acl.RemoveAccessRule($_) | Out-Null }; Set-Acl C:\Lab\Finance\Payroll $acl
+Grant C:\Lab\Finance\Payroll 'Payroll-Access' 'Modify'                        # no SACL → R13; no review → R05
+Set-Content C:\Lab\Finance\Payroll\salaries-2026.xlsx 'payroll'
+New-Item C:\Lab\Finance\Budget -ItemType Directory | Out-Null
+Set-Content C:\Lab\Finance\Budget\fy27.xlsx 'budget'
+icacls C:\Lab\Finance\Budget /setowner John /T | Out-Null                    # → R09
+Audit C:\Lab\Finance\Budget
+New-Item C:\Lab\Finance\Reports -ItemType Directory | Out-Null
+Protect C:\Lab\Finance\Reports                                                # same classification as parent → R10
+New-Item C:\Lab\Finance\Audit -ItemType Directory | Out-Null
+Protect C:\Lab\Finance\Audit; Audit C:\Lab\Finance\Audit                     # Restricted under untagged parent: intended boundary (negative control)
+
+New-Item C:\Lab\HR -ItemType Directory | Out-Null
+Grant C:\Lab\HR 'HR-Users' 'Modify'
+Grant C:\Lab\HR 'Sarah' 'Modify'                                              # → R06
+Grant C:\Lab\HR 'Mike' 'ReadAndExecute'                                       # Mike is deleted below → R07
+Audit C:\Lab\HR
+Set-Content C:\Lab\HR\performance-reviews.docx 'reviews'
+Set-Content C:\Lab\HR\grievances.docx 'cases'
+Copy-Item C:\Windows\System32\whoami.exe -Destination 'C:\Lab\HR\grievances.docx:payload.exe' -ErrorAction SilentlyContinue
+if (-not (Test-Path 'C:\Lab\HR\grievances.docx:payload.exe')) { cmd /c "type C:\Windows\System32\whoami.exe > C:\Lab\HR\grievances.docx:payload.exe" }   # → R19, R22
+Remove-LocalUser 'Mike'
+
+New-Item C:\Lab\Legal -ItemType Directory | Out-Null
+Grant C:\Lab\Legal 'Contractors' 'FullControl' -Deny                         # → R08
+New-Item C:\Lab\Clean -ItemType Directory | Out-Null
+Grant C:\Lab\Clean 'Finance-Users' 'Modify'                                   # negative control
+New-Item C:\Lab\Projects -ItemType Directory | Out-Null
+$acl = Get-Acl C:\Lab\Projects
+$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule('CREATOR OWNER', 'FullControl', 'ContainerInherit,ObjectInherit', 'InheritOnly', 'Allow')))
+Set-Acl C:\Lab\Projects $acl                                                  # inherit-only (negative control)
+New-Item C:\Lab\Locked -ItemType Directory | Out-Null
+icacls C:\Lab\Locked /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' | Out-Null    # scanning account cannot read it (negative control)
+
+New-Item C:\Tools\bin -ItemType Directory -Force | Out-Null
+Grant C:\Tools\bin 'BUILTIN\Users' 'Modify'                                   # → R01, R03
+$mp = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+if ($mp -notmatch [regex]::Escape('C:\Tools\bin')) { [Environment]::SetEnvironmentVariable('Path', "$mp;C:\Tools\bin", 'Machine') }
+
+New-Item C:\Users\Public\Libraries -ItemType Directory -Force | Out-Null
+Copy-Item C:\Windows\System32\whoami.exe C:\Users\Public\Libraries\updater.exe -Force
+attrib +h +s C:\Users\Public\Libraries\updater.exe                            # → R19
+
+auditpol /set /subcategory:"File System" /success:disable /failure:disable | Out-Null   # → R14
+wevtutil sl Security /ms:20971520                                                         # 20 MB → R14
+Say 'folders, share, deny, streams, hidden PE, PATH, auditing off'
+
+@"
+host,path,level
+,C:\Lab\Shared,Internal
+,C:\Lab\Board,Restricted
+,C:\Lab\Finance\Payroll,Restricted
+,C:\Lab\Finance\Budget,Confidential
+,C:\Lab\Finance\Audit,Restricted
+,C:\Lab\HR,Confidential
+,C:\Lab\Clean,Internal
+"@ | Set-Content C:\Lab\vera-lab-classification.csv
+Say 'seeded. Next: vera scan --root C:\Lab --root C:\Tools --root C:\Users\Public ; vera classify --import C:\Lab\vera-lab-classification.csv ; vera analyze'

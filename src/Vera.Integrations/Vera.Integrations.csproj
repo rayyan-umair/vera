@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Vera.Integrations</RootNamespace>
+    <Description>Outbound notifications and tickets: Slack, Microsoft Teams, email, webhooks, Splunk HEC, syslog, Jira and ServiceNow. No packages.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vera.Core\Vera.Core.csproj" />
+  </ItemGroup>
+</Project>

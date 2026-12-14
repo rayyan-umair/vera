@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Vera.Tests</RootNamespace>
+    <Description>Dependency-free test runner: unit, property-based and lab tests. Run: dotnet run --project tests/Vera.Tests [-- filter]</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Vera.Core\Vera.Core.csproj" />
+    <ProjectReference Include="..\..\src\Vera.Engine\Vera.Engine.csproj" />
+    <ProjectReference Include="..\..\src\Vera.Bundle\Vera.Bundle.csproj" />
+    <ProjectReference Include="..\..\src\Vera.Data\Vera.Data.csproj" />
+    <ProjectReference Include="..\..\src\Vera.Collect.Linux\Vera.Collect.Linux.csproj" />
+    <ProjectReference Include="..\..\src\Vera.Collect.Windows\Vera.Collect.Windows.csproj" />
+    <ProjectReference Include="..\..\src\Vera.Timeline\Vera.Timeline.csproj" />
+    <ProjectReference Include="..\..\src\Vera.Reports\Vera.Reports.csproj" />
+    <ProjectReference Include="..\..\src\Vera.Ai\Vera.Ai.csproj" />
+    <ProjectReference Include="..\..\src\Vera.Lab\Vera.Lab.csproj" />
+    <ProjectReference Include="..\..\src\Vera.Setup\Vera.Setup.csproj" />
+    <ProjectReference Include="..\..\src\Vera.Integrations\Vera.Integrations.csproj" />
+  </ItemGroup>
+</Project>

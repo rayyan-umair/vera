@@ -1,0 +1,482 @@
+using System.Diagnostics;
+using System.Text;
+using Vera.Core;
+
+namespace Vera.Collect.Linux;
+
+public sealed class LinuxCollectOptions
+{
+    public List<string> Roots { get; set; } = new() { "/" };
+    /// <summary>Extra roots that live on other file systems but matter (default /dev/shm).</summary>
+    public List<string> Include { get; set; } = new() { "/dev/shm" };
+    public List<string> Exclude { get; set; } = new();
+    public int? Depth { get; set; }
+    public bool OneFileSystem { get; set; } = true;
+    public bool CollectTimeline { get; set; } = true;
+    public int TimelineDays { get; set; } = 30;
+    public string? Label { get; set; }
+    /// <summary>For tests: read account and config files from another root (e.g. a fixture tree). Null = the live system.</summary>
+    public string EtcRoot { get; set; } = "";
+    public Action<string>? Progress { get; set; }
+}
+
+/// <summary>
+/// Read-only Linux collector. Metadata comes from statx and lgetxattr on paths; a file is opened only to read its first
+/// 4 bytes (to recognise executables), with O_NOATIME when root. The collector writes nothing but its own output.
+/// </summary>
+public sealed class LinuxCollector
+{
+    public const string Version = "0.3.0";
+    private static readonly HashSet<string> SkipTop = new() { "/proc", "/sys", "/dev" };
+    private static readonly HashSet<string> PseudoFs = new() { "proc", "sysfs", "cgroup", "cgroup2", "devpts", "mqueue", "debugfs", "tracefs", "securityfs", "pstore", "bpf", "configfs", "fusectl", "binfmt_misc", "autofs", "hugetlbfs", "efivarfs", "rpc_pipefs", "nsfs" };
+
+    private readonly LinuxCollectOptions _o;
+    private readonly ScanData _d = new();
+    private readonly Dictionary<string, PermissionSet> _sets = new();
+    private Dictionary<string, string> _pkg = new();
+    private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
+    private bool _root;
+    private List<Regex2> _excl = new();
+    private List<string> _temps = new() { "/tmp", "/var/tmp", "/dev/shm" };
+
+    private sealed record Regex2(System.Text.RegularExpressions.Regex Rx);
+
+    public LinuxCollector(LinuxCollectOptions o) => _o = o;
+
+    public ScanData Collect()
+    {
+        var started = DateTimeOffset.UtcNow;
+        _root = Native.geteuid() == 0;
+        _excl = _o.Exclude.Select(g => new Regex2(GlobRx(g))).ToList();
+        using (Perf.Stage("collect: host config"))
+        {
+            CollectHost();
+            CollectPrincipals();
+            _d.Mounts = SafeRead("/proc/self/mountinfo") is { } mi ? Parsers.ParseMountInfo(mi).Where(m => !PseudoFs.Contains(m.FsType)).ToList() : new();
+            CollectSudoers();
+            CollectRootPath();
+            CollectAudit();
+            CollectShares();
+        }
+        using (Perf.Stage("collect: package map")) _pkg = LoadPackages();
+
+        var roots = _o.Roots.Concat(_o.Include.Where(Directory.Exists)).Distinct().ToList();
+        using (Perf.Stage("collect: walk"))
+            foreach (var r in roots)
+            {
+                var rp = r == "/" ? "/" : r.TrimEnd('/');
+                AddAncestors(rp);
+                Walk(rp);
+            }
+        CollectSshKeys();
+        _d.Sets = _sets;
+        _d.Scan = new ScanInfo
+        {
+            Id = $"lx-{_d.Host.Name}-{started:yyyyMMddHHmmss}", HostId = _d.Host.Id, Roots = roots, Started = started, Finished = DateTimeOffset.UtcNow,
+            CollectorVersion = Version, RanAs = _root ? "root" : Environment.UserName, Elevated = _root, DepthLimit = _o.Depth, Exclusions = _o.Exclude, Label = _o.Label
+        };
+        if (_o.CollectTimeline)
+            using (Perf.Stage("collect: timeline"))
+            {
+                try { _d.Events.AddRange(Timeline.LinuxEventReader.Read(_d.Host.Id, _d.Principals, TimeSpan.FromDays(_o.TimelineDays), _o.EtcRoot)); }
+                catch (Exception ex) { _d.Errors.Add(new ScanError { Path = "(timeline)", Operation = "read logs", Message = ex.Message }); }
+            }
+        using (Perf.Stage("collect: snapshot hash")) _d.Scan.Hash = Canonical.SnapshotHash(_d);
+        using (Perf.Stage("collect: reindex")) _d.Reindex();
+        return _d;
+    }
+
+    private static System.Text.RegularExpressions.Regex GlobRx(string g) =>
+        new("^" + System.Text.RegularExpressions.Regex.Escape(g).Replace(@"\*\*", ".*").Replace(@"\*", "[^/]*") + "$");
+
+    // ───────────── host ─────────────
+    private void CollectHost()
+    {
+        var name = (SafeRead("/proc/sys/kernel/hostname") ?? Environment.MachineName).Trim();
+        var os = SafeRead(E("/etc/os-release")) ?? "";
+        string Field(string k) => os.Split('\n').FirstOrDefault(l => l.StartsWith(k + "="))?[(k.Length + 1)..].Trim('"') ?? "";
+        var mid = (SafeRead(E("/etc/machine-id")) ?? name).Trim();
+        _d.Host = new HostInfo
+        {
+            Id = "lx-" + Hashing.Sha256Hex(mid)[..12], Name = name, Platform = Platform.Linux,
+            OsVersion = Field("PRETTY_NAME"), Distro = Field("ID") + " " + Field("VERSION_ID"),
+            Kernel = (SafeRead("/proc/sys/kernel/osrelease") ?? "").Trim(),
+            SelinuxMode = SafeRead("/sys/fs/selinux/enforce")?.Trim() switch { "1" => "enforcing", "0" => "permissive", _ => null },
+            AppArmor = SafeRead("/sys/module/apparmor/parameters/enabled")?.Trim() == "Y"
+        };
+    }
+
+    private string E(string p) => _o.EtcRoot.Length == 0 ? p : Path.Combine(_o.EtcRoot, p.TrimStart('/'));
+
+    // ───────────── accounts and groups ─────────────
+    private void CollectPrincipals()
+    {
+        var today = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 86400;
+        var shadowText = SafeRead(E("/etc/shadow"));
+        if (shadowText is null && !_root) _d.Errors.Add(new ScanError { Path = "/etc/shadow", Operation = "read", Code = Native.EACCES, Message = "Password and lock state need root" });
+        var shadow = shadowText is null ? new() : Parsers.ParseShadow(shadowText, today);
+        var lastlog = ReadLastlog();
+        var accounts = _o.EtcRoot.Length == 0 ? Native.Accounts() : ParsePasswdFile(SafeRead(E("/etc/passwd")) ?? "");
+        foreach (var a in accounts.GroupBy(a => a.Name).Select(g => g.First()))
+        {
+            shadow.TryGetValue(a.Name, out var sh);
+            _d.Principals.Add(new Principal
+            {
+                Id = $"uid:{a.Uid}", Name = a.Name, Kind = PrincipalKind.User, Uid = (int)a.Uid, Gid = (int)a.Gid, Home = a.Home, Shell = a.Shell,
+                Locked = sh?.Locked ?? false, Expired = sh?.Expired ?? false, LastLogon = lastlog.TryGetValue(a.Uid, out var ll) && ll > 0 ? ll : null
+            });
+        }
+        var groups = _o.EtcRoot.Length == 0 ? Native.Groups() : ParseGroupFile(SafeRead(E("/etc/group")) ?? "");
+        foreach (var g in groups.GroupBy(g => g.Gid).Select(x => x.First()))
+        {
+            _d.Principals.Add(new Principal { Id = $"gid:{g.Gid}", Name = g.Name, Kind = PrincipalKind.Group, Gid = (int)g.Gid });
+            foreach (var m in g.Members.Distinct())
+                if (_d.Principals.FirstOrDefault(p => p.Kind == PrincipalKind.User && p.Name == m) is { } u)
+                    _d.Memberships.Add(new Membership { GroupId = $"gid:{g.Gid}", MemberId = u.Id });
+        }
+        _d.Reindex();
+    }
+
+    private static List<Native.Passwd> ParsePasswdFile(string text) =>
+        text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split(':')).Where(f => f.Length >= 7)
+            .Select(f => new Native.Passwd(f[0], uint.Parse(f[2]), uint.Parse(f[3]), f[5], f[6])).ToList();
+
+    private static List<Native.Group> ParseGroupFile(string text) =>
+        text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split(':')).Where(f => f.Length >= 4)
+            .Select(f => new Native.Group(f[0], uint.Parse(f[2]), f[3].Split(',', StringSplitOptions.RemoveEmptyEntries).ToList())).ToList();
+
+    /// <summary>/var/log/lastlog: one 292-byte record per UID (int32 time, char line[32], char host[256]).</summary>
+    private Dictionary<uint, long> ReadLastlog()
+    {
+        var d = new Dictionary<uint, long>();
+        try
+        {
+            var path = E("/var/log/lastlog");
+            if (!File.Exists(path)) return d;
+            using var fs = File.OpenRead(path);
+            var buf = new byte[292];
+            uint uid = 0;
+            while (fs.Read(buf, 0, 292) == 292)
+            {
+                var t = BitConverter.ToInt32(buf, 0);
+                if (t > 0) d[uid] = t;
+                uid++;
+                if (uid > 10_000_000) break;
+            }
+        }
+        catch (Exception ex) { _d.Errors.Add(new ScanError { Path = "/var/log/lastlog", Operation = "read", Message = ex.Message }); }
+        return d;
+    }
+
+    // ───────────── sudo, PATH, audit, shares ─────────────
+    private void CollectSudoers()
+    {
+        var parse = new Parsers.SudoParse();
+        List<string> Resolve(string who)
+        {
+            if (who == "ALL") return _d.Principals.Where(p => p.Kind == PrincipalKind.User).Select(p => p.Id).ToList();
+            if (who.StartsWith("%:")) who = "%" + who[2..];
+            if (who.StartsWith('%'))
+            {
+                var g = _d.Principals.FirstOrDefault(p => p.Kind == PrincipalKind.Group && (p.Name == who[1..] || (who[1] == '#' && p.Id == "gid:" + who[2..])));
+                return g is null ? new() : new() { g.Id };
+            }
+            if (who.StartsWith('#')) return new() { "uid:" + who[1..] };
+            var u = _d.Principals.FirstOrDefault(p => p.Kind == PrincipalKind.User && p.Name == who);
+            return u is null ? new() : new() { u.Id };
+        }
+        var queue = new Queue<string>(); queue.Enqueue(E("/etc/sudoers"));
+        var done = new HashSet<string>();
+        while (queue.Count > 0)
+        {
+            var f = queue.Dequeue();
+            if (!done.Add(f)) continue;
+            var text = SafeRead(f);
+            if (text is null)
+            {
+                if (File.Exists(f)) _d.Errors.Add(new ScanError { Path = Display(f), Operation = "read sudoers", Code = Native.EACCES, Message = "Needs root" });
+                continue;
+            }
+            var before = parse.Includes.Count + parse.IncludeDirs.Count;
+            Parsers.ParseSudoers(Display(f), text, parse, Resolve);
+            foreach (var inc in parse.Includes.ToList()) queue.Enqueue(E(inc));
+            foreach (var dir in parse.IncludeDirs.ToList())
+            {
+                var real = E(dir);
+                if (Directory.Exists(real))
+                    foreach (var x in Directory.GetFiles(real).Order(StringComparer.Ordinal))
+                        if (!Path.GetFileName(x).Contains('.') && !Path.GetFileName(x).EndsWith('~')) queue.Enqueue(x);
+            }
+            parse.Includes.Clear(); parse.IncludeDirs.Clear();
+            _ = before;
+        }
+        _d.SudoRules = parse.Rules;
+        _d.Host.SecurePath = parse.SecurePath.Select(p => p.TrimEnd('/')).ToList();
+    }
+
+    private string Display(string realPath) => _o.EtcRoot.Length == 0 ? realPath : "/" + Path.GetRelativePath(_o.EtcRoot, realPath).Replace('\\', '/');
+
+    private void CollectRootPath()
+    {
+        var dirs = new List<string> { "/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin" };
+        foreach (var f in new[] { "/etc/environment", "/root/.profile", "/root/.bashrc", "/root/.bash_profile" })
+            if (SafeRead(E(f)) is { } t) dirs.AddRange(Parsers.PathAssignments(t));
+        _d.Host.RootPath = dirs.Distinct().ToList();
+    }
+
+    private void CollectAudit()
+    {
+        var a = new AuditState
+        {
+            Installed = File.Exists(E("/sbin/auditd")) || File.Exists(E("/usr/sbin/auditd")),
+            Enabled = ProcessRunning("auditd")
+        };
+        var conf = SafeRead(E("/etc/audit/auditd.conf"));
+        if (Directory.Exists(E("/etc/audit")) && conf is null && !_root && File.Exists(E("/etc/audit/auditd.conf"))) a.ConfigReadable = false;
+        a.LogCapacityBytes = conf is null ? (a.Installed ? Parsers.AuditCapacity("") : 0) : Parsers.AuditCapacity(conf);
+        var rules = new StringBuilder();
+        if (SafeRead(E("/etc/audit/audit.rules")) is { } ar) rules.AppendLine(ar);
+        var rd = E("/etc/audit/rules.d");
+        if (Directory.Exists(rd)) foreach (var f in Directory.GetFiles(rd, "*.rules")) if (SafeRead(f) is { } t) rules.AppendLine(t);
+        if (a.Enabled && _root && _o.EtcRoot.Length == 0 && Run("auditctl", "-l") is { } live) rules.AppendLine(live);
+        a.Watches = Parsers.ParseAuditRules(rules.ToString()).GroupBy(w => w.Path + w.Perms).Select(g => g.First()).ToList();
+        var storage = Parsers.JournalStorage((SafeRead(E("/etc/systemd/journald.conf")) ?? "") + "\n" +
+            string.Join("\n", Directory.Exists(E("/etc/systemd/journald.conf.d")) ? Directory.GetFiles(E("/etc/systemd/journald.conf.d"), "*.conf").Select(f => SafeRead(f) ?? "") : Array.Empty<string>()));
+        a.JournalPersistent = storage switch { "persistent" => true, "volatile" or "none" => false, _ => Directory.Exists(E("/var/log/journal")) };
+        var log = E("/var/log/audit/audit.log");
+        if (File.Exists(log))
+            try { using var r = new StreamReader(log); var first = r.ReadLine(); if (first is not null && Timeline.AuditLogParser.TimeOf(first) is { } t) a.OldestEvent = Time.Unix(t); } catch { }
+        _d.Host.Audit = a;
+    }
+
+    private void CollectShares()
+    {
+        if (SafeRead(E("/etc/samba/smb.conf")) is { } smb) _d.Shares.AddRange(Parsers.ParseSmbConf(smb));
+        var ex = new StringBuilder(SafeRead(E("/etc/exports")) ?? "");
+        if (Directory.Exists(E("/etc/exports.d"))) foreach (var f in Directory.GetFiles(E("/etc/exports.d"), "*.exports")) ex.AppendLine(SafeRead(f));
+        _d.Shares.AddRange(Parsers.ParseExports(ex.ToString()));
+    }
+
+    private Dictionary<string, string> LoadPackages()
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        var info = E("/var/lib/dpkg/info");
+        if (Directory.Exists(info))
+        {
+            foreach (var f in Directory.EnumerateFiles(info, "*.list"))
+            {
+                var pkg = Path.GetFileNameWithoutExtension(f).Split(':')[0];
+                foreach (var line in File.ReadLines(f))
+                {
+                    if (line.Length == 0) continue;
+                    map.TryAdd(line, pkg);
+                    if (line.StartsWith("/bin/") || line.StartsWith("/sbin/") || line.StartsWith("/lib")) map.TryAdd("/usr" + line, pkg);
+                }
+            }
+            if (File.Exists(E("/var/lib/dpkg/info/diversions"))) { }
+            return map;
+        }
+        if (_o.EtcRoot.Length == 0 && Run("rpm", "-qa --qf [%{FILENAMES}\\t%{NAME}\\n]") is { } rpm)
+            foreach (var l in rpm.Split('\n'))
+            {
+                var t = l.Split('\t');
+                if (t.Length == 2) map.TryAdd(t[0], t[1]);
+            }
+        return map;
+    }
+
+    // ───────────── file system walk ─────────────
+    private void AddAncestors(string root)
+    {
+        var chain = new List<string>();
+        var p = PathUtil.Parent(root);
+        while (p is not null) { chain.Add(p); p = PathUtil.Parent(p); }
+        chain.Reverse();
+        foreach (var a in chain)
+        {
+            if (_seen.Contains(a)) continue;
+            var bytes = Encoding.UTF8.GetBytes(a);
+            if (Native.Statx(bytes, out var st) != 0) continue;
+            Add(a, bytes, st, depth: -1, ancestor: true, nameValid: true);
+        }
+    }
+
+    private void Walk(string rootPath)
+    {
+        var rootBytes = Encoding.UTF8.GetBytes(rootPath);
+        var err = Native.Statx(rootBytes, out var rootSt);
+        if (err != 0) { Error(rootPath, "statx", err); return; }
+        if (!_seen.Contains(rootPath)) Add(rootPath, rootBytes, rootSt, 0, false, true);
+        if (!rootSt.IsDir) return;
+        var stack = new Stack<(string path, byte[] bytes, int depth, ulong dev)>();
+        stack.Push((rootPath, rootBytes, 0, rootSt.Dev));
+        var names = new List<byte[]>();
+        long count = 0;
+        while (stack.Count > 0)
+        {
+            var (dir, dirBytes, depth, dev) = stack.Pop();
+            if (_o.Depth is { } lim && depth >= lim) continue;
+            names.Clear();
+            var e = Native.ReadDir(dirBytes, names);
+            if (e != 0) { Error(dir, "opendir", e); continue; }
+            foreach (var nb in names)
+            {
+                var name = Parsers.DecodeName(nb, out var valid);
+                var path = dir == "/" ? "/" + name : dir + "/" + name;
+                var bytes = new byte[dirBytes.Length + 1 + nb.Length - (dir == "/" ? 1 : 0)];
+                if (dir == "/") { bytes[0] = (byte)'/'; nb.CopyTo(bytes, 1); }
+                else { dirBytes.CopyTo(bytes, 0); bytes[dirBytes.Length] = (byte)'/'; nb.CopyTo(bytes, dirBytes.Length + 1); }
+
+                if (depth == 0 && rootPath == "/" && SkipTop.Contains(path)) { if (Native.Statx(bytes, out var sst) == 0) Add(path, bytes, sst, depth + 1, false, valid); continue; }
+                if (_excl.Count > 0 && _excl.Any(x => x.Rx.IsMatch(path))) continue;
+                if (_seen.Contains(path)) continue;
+                var se = Native.Statx(bytes, out var st);
+                if (se != 0) { Error(path, "statx", se); continue; }
+                Add(path, bytes, st, depth + 1, false, valid);
+                if (++count % 50000 == 0) _o.Progress?.Invoke($"{count:N0} objects… {path}");
+                if (!st.IsDir) continue;
+                if (_o.OneFileSystem && st.Dev != dev && !_o.Include.Contains(path)) continue;   // mount point: recorded, not entered
+                stack.Push((path, bytes, depth + 1, st.Dev));
+            }
+        }
+    }
+
+    // Permission sets keyed by what the kernel returned. 320k objects share ~80 sets, so building and hashing a set
+    // (canonical JSON + SHA-256) happens once per distinct key instead of once per object.
+    private readonly record struct SetKey(uint Uid, uint Gid, int Perm, string? Acl, string? Default);
+    private readonly Dictionary<SetKey, string> _setByKey = new();
+    private static readonly byte[] XAcl = Native.XName("system.posix_acl_access"), XDef = Native.XName("system.posix_acl_default"),
+                                   XCap = Native.XName("security.capability"), XSel = Native.XName("security.selinux");
+    private string[] _tempPrefixes = Array.Empty<string>();
+
+    private void Add(string path, byte[] bytes, Native.Stat st, int depth, bool ancestor, bool nameValid)
+    {
+        _seen.Add(path);
+        var type = st.IsDir ? ObjectType.Directory : st.IsReg ? ObjectType.File : st.IsLnk ? ObjectType.Symlink : ObjectType.Other;
+        var attrs = ObjAttr.None;
+        string? caps = null, label = null;
+        byte[]? acl = null, dacl = null;
+        if (type != ObjectType.Symlink)
+        {
+            var have = Native.ListXattrs(bytes);
+            var unknown = have.HasFlag(Native.XattrSet.Unknown);
+            if (unknown || have.HasFlag(Native.XattrSet.Acl))
+            {
+                acl = Native.GetXattr(bytes, XAcl, out var ae);
+                if (acl is null && ae is not (Native.ENODATA or Native.ENOTSUP or 0)) Error(path, "getxattr acl", ae);
+            }
+            if (type == ObjectType.Directory && (unknown || have.HasFlag(Native.XattrSet.DefaultAcl))) dacl = Native.GetXattr(bytes, XDef, out _);
+            if (type == ObjectType.File && (unknown || have.HasFlag(Native.XattrSet.Caps)) && Native.GetXattr(bytes, XCap, out _) is { } cx) caps = Parsers.ParseCaps(cx);
+            if ((unknown || have.HasFlag(Native.XattrSet.Selinux)) && Native.GetXattr(bytes, XSel, out _) is { } sx) label = Encoding.UTF8.GetString(sx).TrimEnd('\0');
+            if ((st.Attributes & Native.STATX_ATTR_IMMUTABLE) != 0) attrs |= ObjAttr.Immutable;
+            if ((st.Attributes & Native.STATX_ATTR_APPEND) != 0) attrs |= ObjAttr.AppendOnly;
+        }
+        var key = new SetKey(st.Uid, st.Gid, st.Perm, acl is null ? null : Convert.ToBase64String(acl), dacl is null ? null : Convert.ToBase64String(dacl));
+        if (!_setByKey.TryGetValue(key, out var setHash))
+        {
+            var ownerId = $"uid:{st.Uid}"; var groupId = $"gid:{st.Gid}";
+            var set = new PermissionSet { Platform = Platform.Linux, OwnerId = ownerId, GroupId = groupId, Mode = st.Perm };
+            set.Entries = acl is null ? Parsers.FromMode(st.Perm, ownerId, groupId) : Parsers.ParseAcl(acl, false);
+            if (acl is not null)
+                foreach (var en in set.Entries)
+                    en.PrincipalId = en.Kind switch { EntryKind.UserObj => ownerId, EntryKind.GroupObj => groupId, EntryKind.Other => "linux:other", EntryKind.Mask => "mask", _ => en.PrincipalId };
+            if (dacl is not null) set.DefaultEntries = Parsers.ParseAcl(dacl, true);
+            set.Raw = Parsers.AclText(set.Entries.Concat(set.DefaultEntries), id => id);
+            set.Hash = set.ComputeHash();
+            _sets.TryAdd(set.Hash, set);
+            _setByKey[key] = setHash = set.Hash;
+        }
+        var name = PathUtil.Name(path);
+        if (name.StartsWith('.') && path != "/") attrs |= ObjAttr.Hidden;
+        if (ancestor) attrs |= ObjAttr.Ancestor;
+
+        var exec = ExecFormat.None;
+        if (type == ObjectType.File && !ancestor && st.Size >= 2 && ((st.Perm & 0x49) != 0 || (attrs & ObjAttr.Hidden) != 0 || InTemp(path)))
+        {
+            var head = Native.Head(bytes, 4, out var he);
+            if (head is not null) exec = Parsers.Magic(head);
+            else if (he != 0 && he != Native.ELOOP) Error(path, "read header", he);
+        }
+        string? link = null;
+        if (type == ObjectType.Symlink && Native.ReadLink(bytes) is { } lb) link = Parsers.DecodeName(lb, out _);
+        _d.Objects.Add(new FsObject
+        {
+            Path = path, PathBytes = nameValid ? null : Convert.ToBase64String(bytes), ParentPath = PathUtil.Parent(path), Type = type, Size = st.Size,
+            Mtime = st.Mtime, Ctime = st.Ctime, Btime = st.Btime, Attributes = attrs, Capabilities = caps, SelinuxLabel = label, LinkTarget = link,
+            Exec = exec, Package = _pkg.TryGetValue(path, out var pk) ? pk : null, SetHash = setHash, Device = st.Dev, Depth = depth
+        });
+    }
+
+    private bool InTemp(string path)
+    {
+        if (_tempPrefixes.Length == 0) _tempPrefixes = _temps.Select(t => t + "/").ToArray();
+        foreach (var t in _tempPrefixes) if (path.StartsWith(t, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    private void Error(string path, string op, int errno) =>
+        _d.Errors.Add(new ScanError { Path = path, Operation = op, Code = errno, Message = errno switch { 13 => "Permission denied", 1 => "Operation not permitted", 2 => "No such file", 40 => "Symlink loop", _ => $"errno {errno}" } });
+
+    // ───────────── SSH keys ─────────────
+    private void CollectSshKeys()
+    {
+        foreach (var u in _d.Principals.Where(p => p.Kind == PrincipalKind.User && p.Home is { Length: > 1 }))
+            foreach (var fname in new[] { "authorized_keys", "authorized_keys2" })
+            {
+                var dir = u.Home!.TrimEnd('/') + "/.ssh";
+                var file = dir + "/" + fname;
+                var real = E(file);
+                if (!File.Exists(real)) { if (!_root && Directory.Exists(E(u.Home!)) && !CanList(E(u.Home!))) { } continue; }
+                string? text;
+                try { text = File.ReadAllText(real); }
+                catch (UnauthorizedAccessException) { _d.Errors.Add(new ScanError { Path = file, Operation = "read authorized_keys", Code = 13, Message = "Permission denied" }); continue; }
+                Native.Statx(Encoding.UTF8.GetBytes(real), out var fst);
+                Native.Statx(Encoding.UTF8.GetBytes(E(dir)), out var dst);
+                foreach (var k in Parsers.ParseAuthorizedKeys(text))
+                    _d.SshKeys.Add(new SshKey
+                    {
+                        AccountId = u.Id, File = file, KeyType = k.Type, Fingerprint = k.Fingerprint, Options = k.Options, Comment = k.Comment,
+                        FileMode = fst.Perm, DirMode = dst.Perm, FileOwnerId = $"uid:{fst.Uid}", DirOwnerId = $"uid:{dst.Uid}"
+                    });
+            }
+    }
+
+    private static bool CanList(string dir) { try { Directory.EnumerateFileSystemEntries(dir).Any(); return true; } catch { return false; } }
+
+    // ───────────── helpers ─────────────
+    private static string? SafeRead(string path)
+    {
+        try { return File.Exists(path) ? File.ReadAllText(path) : null; }
+        catch { return null; }
+    }
+
+    private static bool ProcessRunning(string comm)
+    {
+        try
+        {
+            foreach (var d in Directory.EnumerateDirectories("/proc"))
+            {
+                var n = Path.GetFileName(d);
+                if (n.Length == 0 || !char.IsDigit(n[0])) continue;
+                var c = SafeRead(d + "/comm");
+                if (c?.Trim() == comm) return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static string? Run(string file, string args)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            using var p = Process.Start(psi);
+            if (p is null) return null;
+            var o = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(30000);
+            return p.ExitCode == 0 ? o : null;
+        }
+        catch { return null; }
+    }
+}

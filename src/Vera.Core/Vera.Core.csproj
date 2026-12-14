@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Vera.Core</RootNamespace>
+    <Description>Platform-neutral models, fingerprints and canonical hashing. No OS calls, no UI.</Description>
+  </PropertyGroup>
+</Project>

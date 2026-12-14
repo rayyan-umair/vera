@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VERA live demo</title>
+<meta name="claude:search" content="An interactive demo of VERA, a read-only access audit tool for Windows and Linux, driven by real output from a two-pass lab run. Ask questions in plain language like 'can john write payroll' or 'who can become root' and get the engine's answer with the reasoning chain. Browse findings with a risk matrix, evidence and fix commands, explain who can access a folder and why, run hidden-file discovery queries, follow a timeline of audited activity, and read the real terminal transcripts and test results. A paper-and-ink ledger look with a green verification stamp, light and dark themes, command palette and keyboard shortcuts.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VERA: black, grey and one blue. Red and amber appear only as warnings (critical/high risk, a rejected fix, a failed check). */
+:root{color-scheme:light dark;
+--paper:light-dark(#F5F6F8,#0B0D10);--sheet:light-dark(#FFFFFF,#14171C);--rail:light-dark(#FFFFFF,#101317);--raise:light-dark(#F9FAFB,#191D23);
+--bar:light-dark(#111318,#08090B);--barink:#FFFFFF;--bar2:light-dark(#262A31,#1A1E24);
+--navy:light-dark(#111318,#E5E7EB);--accent:light-dark(#1D4ED8,#6B9BFF);--accentT:light-dark(#EEF3FD,#15213A);
+--ink:light-dark(#111318,#E5E7EB);--ink2:light-dark(#3F4652,#B8BEC8);--muted:light-dark(#6B7280,#8A919C);
+--rule:light-dark(#E3E6EA,#262B33);--rule2:light-dark(#EFF1F4,#1C2027);
+--proof:var(--accent);--tint:var(--accentT);
+--crit:light-dark(#C62828,#FF7A70);--critT:light-dark(#FDECEC,#3A1715);
+--high:light-dark(#B45309,#F5A25D);--highT:light-dark(#FEF3E2,#36240F);
+--med:light-dark(#4B5563,#AEB5BF);--medF:light-dark(#6B7280,#8A919C);--medT:light-dark(#F1F3F5,#1C2027);
+--low:light-dark(#9CA3AF,#6B7280);--lowT:light-dark(#F5F6F8,#191D23);
+--b1:light-dark(#E3EBFB,#18264A);--b2:light-dark(#B7CBF5,#1F3A7A);--b3:light-dark(#6F96EA,#3563C9);--b4:light-dark(#1D4ED8,#6B9BFF);--b5:light-dark(#173A9E,#A9C3FF);
+--code:#0F1115;--codeink:#E5E7EB;--shadow:none;
+--pop:light-dark(0 16px 48px -16px rgb(17 19 24/.28),0 16px 48px -16px rgb(0 0 0/.8));
+--serif:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;--sans:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;--cond:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+--ease:cubic-bezier(.2,.7,.2,1);--r:4px;--pad-y:8px}
+:root[data-density=compact]{--pad-y:4px}
+:root[data-density=compact] body{font-size:13.5px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--paper)}
+body{margin:0;background:var(--paper);color:var(--ink);font:14.5px/1.5 var(--sans);overflow-x:clip;-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1}
+h1,h2,h3,h4{font-weight:500;margin:0}
+code,.mono{font-family:var(--mono)}code{overflow-wrap:anywhere;font-size:.92em}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+::selection{background:var(--accentT)}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+::view-transition-old(main),::view-transition-new(main){animation-duration:.14s;animation-timing-function:var(--ease)}
+::view-transition-new(main){animation-name:vin}::view-transition-old(main){animation-name:vout}
+@keyframes vin{from{opacity:0}}@keyframes vout{to{opacity:0}}
+@keyframes rise{from{opacity:0}}
+@keyframes stampIn{from{opacity:0}}
+@keyframes pulse{50%{opacity:.4}}
+</style>
+</head>
+<body>
+
+<style>
+/* ── app bar ── */
+.topbar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:0 16px;min-height:52px;background:var(--bar);color:var(--barink)}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit;padding-right:18px;border-right:1px solid rgb(255 255 255/.16);min-height:52px}
+.brand svg{width:22px;height:22px}
+.brand b{font-weight:600;font-size:15px;letter-spacing:.06em}
+.brand span{font-size:13px;opacity:.72;font-weight:400}
+.hosts{display:inline-flex;gap:0;border:1px solid rgb(255 255 255/.22);border-radius:var(--r)}
+.hosts button{border:0;background:none;padding:5px 12px;font-size:13px;display:flex;align-items:center;gap:7px;color:rgb(255 255 255/.78);min-height:32px}
+.hosts button+button{border-left:1px solid rgb(255 255 255/.22)}
+.hosts button[aria-pressed=true]{background:rgb(255 255 255/.14);color:#fff}
+.hosts .note{color:inherit;opacity:.7;font-size:12px}
+.dot{width:7px;height:7px;border-radius:50%;background:#6B9BFF;flex:none}
+.dot.fx{background:transparent;border:1.5px solid rgb(255 255 255/.7)}
+.asktrig{flex:1 1 260px;max-width:520px;margin:0 auto;display:flex;align-items:center;gap:10px;border:1px solid transparent;background:var(--bar2);border-radius:var(--r);padding:6px 12px;color:rgb(255 255 255/.75);min-height:34px;text-align:left}
+.asktrig:hover{border-color:rgb(255 255 255/.3)}
+.asktrig span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13.5px}
+kbd{font:500 11px var(--mono);border:1px solid var(--rule);border-radius:2px;padding:0 5px;color:var(--muted);background:var(--raise);white-space:nowrap}
+.topbar kbd{background:transparent;border-color:rgb(255 255 255/.3);color:rgb(255 255 255/.75)}
+.tools-r{display:flex;gap:4px;align-items:center}
+.icon{border:0;background:transparent;border-radius:var(--r);width:36px;height:36px;display:grid;place-items:center;color:rgb(255 255 255/.8)}
+.icon:hover{background:rgb(255 255 255/.12);color:#fff}
+.icon svg{width:18px;height:18px}
+@media(max-width:900px){.hosts{order:3;flex-basis:100%;margin-bottom:8px}.hosts button{flex:1;justify-content:center}.asktrig kbd,.brand span{display:none}}
+
+/* ── shell ── */
+.shell{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:calc(100vh - 52px)}
+.rail{position:sticky;top:52px;height:calc(100vh - 52px);overflow:auto;border-right:1px solid var(--rule);background:var(--rail);padding:12px 0;display:flex;flex-direction:column}
+.rail .grp{font:600 11px var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:14px 20px 6px}
+.rail a{display:flex;align-items:center;gap:11px;padding:8px 20px;color:var(--ink2);text-decoration:none;min-height:36px;font-size:14px;position:relative;border-left:3px solid transparent}
+.rail a svg{width:16px;height:16px;flex:none;opacity:.7}
+.rail a:hover{background:var(--rule2);color:var(--ink)}
+.rail a[aria-current=page]{background:var(--rule2);color:var(--ink);font-weight:500;border-left-color:var(--ink)}
+.rail a[aria-current=page] svg{opacity:1;color:var(--accent)}
+.rail a .n{margin-left:auto;font:500 12px var(--mono);color:var(--muted)}
+.rail hr{display:none}
+.rail .foot{margin-top:auto;font-size:12px;color:var(--muted);padding:14px 20px 4px;line-height:1.45;border-top:1px solid var(--rule2)}
+main{overflow-wrap:break-word;view-transition-name:main;padding:22px clamp(16px,2.6vw,36px) 64px;max-width:1520px;width:100%}
+.vh{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--rule)}
+.crumb{font-size:12.5px;color:var(--muted);margin-bottom:4px}
+.vh h2{font:500 24px/1.2 var(--sans);letter-spacing:-.01em}
+.status{font:12.5px var(--sans);color:var(--muted);margin-top:5px}
+@media(max-width:860px){.shell{grid-template-columns:minmax(0,1fr)}.rail{max-width:100vw;position:static;height:auto;flex-direction:row;overflow-x:auto;padding:0;border-right:0;border-bottom:1px solid var(--rule)}.rail a{flex:none;border-left:0;border-bottom:3px solid transparent}.rail a[aria-current=page]{border-bottom-color:var(--accent)}.rail .grp,.rail .foot{display:none}}
+@media print{.topbar,.rail,#vtools,.noprint{display:none!important}.shell{display:block}main{padding:0;max-width:none}body{background:#fff;font-size:12px}.panel{break-inside:avoid}}
+</style>
+
+<header class="topbar">
+  <a class="brand" href="#dashboard" aria-label="VERA home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2.5 H5.5 A3 3 0 0 0 2.5 5.5 V18.5 A3 3 0 0 0 5.5 21.5 H18.5 A3 3 0 0 0 21.5 18.5 V10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M6.5 12 L10.5 16.5 L21.5 3.5" fill="none" stroke="#6B9BFF" stroke-width="2.2" stroke-linecap="square"/></svg><b>VERA</b><span>Access Assurance</span></a>
+  <div class="hosts" id="hosts" role="group" aria-label="Host"></div>
+  <button class="asktrig" id="asktrig" aria-label="Search or ask (Ctrl K)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span id="asktrig-text">Search or ask a question</span><kbd id="kbd-k">Ctrl K</kbd></button>
+  <div class="tools-r">
+    <button class="icon" id="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+    <button class="icon" id="density" aria-label="Toggle compact rows" title="Compact / comfortable rows"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M3 6h18M3 10h18M3 14h18M3 18h18"/></svg></button>
+    <button class="icon" id="theme" aria-label="Toggle dark mode" title="Light / dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="rail" id="nav" aria-label="Sections">
+    <div class="grp">Overview</div>
+    <a href="#dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Dashboard</a>
+    <a href="#findings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/></svg>Findings<span class="n" id="n-findings"></span></a>
+    <a href="#ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg>Query<span class="n" id="n-ask"></span></a>
+    <div class="grp">Investigate</div>
+    <a href="#access"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 7l3 3M18.5 4.5l2 2"/></svg>Effective access</a>
+    <a href="#explorer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Explorer</a>
+    <a href="#discovery"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>Discovery</a>
+    <a href="#timeline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Activity timeline</a>
+    <div class="grp">Assurance</div>
+    <a href="#evidence"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>Evidence pack</a>
+    <a href="#tests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/></svg>Validation</a>
+    <a href="#terminal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>Run log</a>
+    <div class="grp">Administration</div>
+    <a href="setup.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Setup wizard</a>
+    <div class="foot">Read-only. VERA recommends fixes and confirms them on the next scan; it never changes a permission.</div>
+  </nav>
+  <main id="main"><div class="loading"><div class="skel w60"></div><div class="skel w40"></div><div class="skel h"></div><div id="prog" class="status">Loading scan data…</div></div></main>
+</div>
+
+<style>
+/* ── shared components ── */
+.loading{display:grid;gap:14px;padding-top:10px}
+.skel{height:16px;border-radius:2px;background:var(--rule2);animation:pulse 1.2s ease-in-out infinite}
+.skel.w60{width:50%;height:28px}.skel.w40{width:35%}.skel.h{height:260px}
+.card,.panel{background:var(--sheet);border:1px solid var(--rule);border-radius:var(--r)}
+.pad{padding:18px 20px}
+.sub{font:500 16px/1.3 var(--sans);margin:0 0 10px}
+.lbl{font:500 12px var(--sans);color:var(--muted);margin:0 0 8px}
+.note{font-size:12.5px;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:18px;align-items:start}
+.grid2.even{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:1060px){.grid2,.grid2.even{grid-template-columns:1fr}}
+.c-Critical{color:var(--crit)}.c-High{color:var(--high)}.c-Medium{color:var(--med)}.c-Low{color:var(--low)}.c-proof{color:var(--proof)}
+/* rating: a small square and the word; colour only when it is a warning */
+.rate{display:inline-flex;align-items:center;gap:7px;font:500 13px/1.6 var(--sans);white-space:nowrap;color:var(--ink2)}
+.rate::before{content:"";width:8px;height:8px;border-radius:1px;background:var(--low);flex:none}
+.rate.Critical{color:var(--crit)}.rate.Critical::before{background:var(--crit)}
+.rate.High{color:var(--high)}.rate.High::before{background:var(--high)}
+.rate.Medium::before{background:var(--ink2)}.rate.Low{color:var(--muted)}
+.rate b{font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}
+.rate.none{color:var(--muted)}.rate.none::before{background:transparent;border:1px solid var(--muted)}
+/* status: a line icon and the word */
+.stamp{display:inline-flex;align-items:center;gap:6px;font:500 13px var(--sans);color:var(--accent);white-space:nowrap}
+.stamp svg,.ic{width:15px;height:15px;flex:none}
+.stamp.no{color:var(--crit)}.stamp.partly{color:var(--high)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink2);white-space:nowrap;line-height:1.6}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--low)}
+.pill.ok{color:var(--accent)}.pill.ok::before{background:var(--accent)}
+.pill.bad{color:var(--crit)}.pill.bad::before{background:var(--crit)}
+.pill.warn{color:var(--ink2)}.pill.warn::before{background:var(--ink2)}
+.pill.plan::before{background:var(--b3)}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font:500 12px var(--sans);color:var(--muted);padding:var(--pad-y) 10px;background:var(--sheet);border-bottom:1px solid var(--rule);white-space:nowrap}
+td{padding:var(--pad-y) 10px;border-bottom:1px solid var(--rule2);vertical-align:top}
+th.sort{cursor:pointer;user-select:none}th.sort:hover{color:var(--ink)}
+th.sort .ar{display:inline-block;width:10px;margin-left:4px;opacity:.35}th.sort[aria-sort] .ar{opacity:1;color:var(--ink)}
+td.idc{font-weight:500;white-space:nowrap;color:var(--ink2)}
+@media(min-width:1061px){.sticky{overflow:visible}.sticky th{position:sticky;top:52px;z-index:2}}
+th.r,td.r{text-align:right}
+td.m,.m{font-family:var(--mono);font-size:12.5px}td.nw,.nw{white-space:nowrap}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--raise)}
+tr.sel td{background:var(--raise)}tr.sel td:first-child{box-shadow:inset 2px 0 0 var(--ink)}
+.code{background:var(--code);color:var(--codeink);border-radius:var(--r);padding:11px 76px 11px 14px;font:12.5px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;position:relative;margin:8px 0}
+.copy{position:absolute;top:6px;right:6px;font:12px var(--sans);background:#263142;color:#e6e9ee;border:0;border-radius:2px;padding:4px 10px;min-height:28px}
+.copy:hover{background:#33405a}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--rule);background:var(--sheet);border-radius:var(--r);padding:5px 11px;font-size:13px;color:var(--ink2);min-height:32px;transition:border-color .1s,color .1s}
+.chip:hover{border-color:var(--ink2);color:var(--ink)}
+.chip.q::before{content:none}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:var(--r);overflow:hidden;background:var(--sheet);flex-wrap:wrap}
+.seg button{border:0;background:none;padding:6px 12px;min-height:34px;font-size:13px;color:var(--ink2);display:flex;gap:6px;align-items:center}
+.seg button+button{border-left:1px solid var(--rule)}
+.seg button[aria-pressed=true]{background:var(--rule2);color:var(--ink);font-weight:500}
+.seg button .c{font:500 11px var(--mono);opacity:.75}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+.field{min-height:36px;font-size:14px;padding:6px 10px;border:1px solid var(--rule);border-radius:var(--r);background:var(--sheet)}
+.field:focus{border-color:var(--accent);outline:none;box-shadow:inset 0 0 0 1px var(--accent)}
+.btn{border:1px solid var(--rule);background:var(--sheet);border-radius:var(--r);padding:6px 14px;min-height:34px;font-size:13.5px;display:inline-flex;gap:7px;align-items:center;font-weight:500}
+.btn:hover{border-color:var(--ink2)}
+.btn.primary{background:var(--ink);color:var(--sheet);border-color:var(--ink)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn svg{width:15px;height:15px}
+.empty{padding:40px 10px;text-align:center;color:var(--muted)}
+.tip{position:fixed;z-index:70;pointer-events:none;background:var(--bar);color:#fff;font:12.5px/1.45 var(--sans);padding:8px 10px;border-radius:var(--r);max-width:340px;white-space:pre-line;opacity:0;transition:opacity .08s;box-shadow:0 8px 24px -8px rgb(0 0 0/.4)}
+.tip.on{opacity:1}
+.tip b{font-weight:500}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(16px);background:var(--bar);color:#fff;padding:8px 16px;border-radius:var(--r);font-size:13.5px;opacity:0;transition:.18s var(--ease);z-index:60;pointer-events:none}
+.toast.on{opacity:1;transform:translateX(-50%)}
+.rise{animation:rise .15s var(--ease) both}
+@media(max-width:620px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule2)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--muted);font-size:12px}.stack td:empty{display:none}}
+</style>
+
+<style>
+/* ── dashboard: report layout ── */
+.dh{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--rule)}
+.dh h1{font:500 26px/1.2 var(--sans);letter-spacing:-.015em}
+.dh .meta{font-size:13px;color:var(--ink2);margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 18px}
+.dh .meta b{font-weight:500;color:var(--ink)}
+.panel{margin-bottom:18px}
+.ph{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 18px;border-bottom:1px solid var(--rule)}
+.ph h3{font:500 14.5px var(--sans)}
+.ph .fig{font:400 12.5px var(--sans);color:var(--muted);margin-right:8px}
+.pb{padding:16px 18px}
+.src{font-size:11.5px;color:var(--muted);padding:8px 18px 12px;border-top:1px solid var(--rule2)}
+.exec{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0}
+.exec>div{padding:16px 18px;border-right:1px solid var(--rule2)}
+.exec>div:last-child{border-right:0}
+.exec .k{display:flex;align-items:center;gap:10px;font:500 12.5px var(--sans);color:var(--muted);margin-bottom:6px}
+.exec .k i{font-style:normal;font:500 12.5px var(--sans);color:var(--ink)}
+.exec p{margin:0;font-size:14px;color:var(--ink2)}
+.exec p b{color:var(--ink);font-weight:500}
+@media(max-width:1000px){.exec{grid-template-columns:1fr}.exec>div{border-right:0;border-bottom:1px solid var(--rule2)}}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;margin-bottom:18px;background:var(--sheet);border:1px solid var(--rule);border-radius:var(--r)}
+.kpi{padding:14px 18px 12px;text-align:left;border:0;border-right:1px solid var(--rule2);background:none;position:relative}
+.kpi:last-child{border-right:0}
+.kpi:hover{background:var(--raise)}
+.kpi .l{font:400 12.5px var(--sans);color:var(--muted)}
+.kpi b{display:block;font:300 34px/1.15 var(--sans);margin:4px 0 2px;color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.kpi.warn b{color:var(--crit);font-weight:400}.kpi.amber b{color:var(--high);font-weight:400}
+.kpi .d{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.kpi .d .dn,.kpi .d .up{color:var(--ink2);font-weight:500}
+@media(max-width:1100px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.kpi:nth-child(3){border-right:0}.kpi:nth-child(-n+3){border-bottom:1px solid var(--rule2)}}
+@media(max-width:560px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.heat{display:grid;grid-template-columns:auto 96px repeat(5,minmax(0,1fr));gap:2px;align-items:stretch}
+.heat .yt{grid-row:1/6;writing-mode:vertical-rl;transform:rotate(180deg);text-align:center;font:400 12px var(--sans);color:var(--muted)}
+.heat .ax{display:grid;place-items:center end;padding-right:8px;font-size:12px;color:var(--muted);text-align:right;line-height:1.2}
+@media(max-width:560px){.heat{grid-template-columns:auto 62px repeat(5,minmax(0,1fr))}.heat .xl{font-size:10px}}
+.cell{min-height:46px;border-radius:1px;display:grid;place-items:center;font:500 15px var(--sans);border:0;color:var(--ink);background:var(--raise);position:relative}
+.cell.n1{background:var(--b1)}.cell.n2{background:var(--b2)}.cell.n3{background:var(--b3);color:#fff}.cell.n4{background:var(--b4);color:#fff}
+.cell.has{cursor:pointer}
+.cell.has:hover,.cell.me{outline:2px solid var(--ink);outline-offset:-2px}
+.cell.cz::after{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--crit)}
+.cell.hz::after{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--high)}
+.heat .xl{font-size:10px}}
+.cell{min-height:46px;border-radius:1px;display:grid;place-items:center;font:600 16px var(--cond);border:0;color:var(--ink)}
+.cell.zero{color:transparent}
+.cell.Low{background:var(--lowT)}.cell.Medium{background:var(--medT)}.cell.High{background:var(--highT)}.cell.Critical{background:var(--critT)}
+.cell.has{cursor:pointer}.cell.has.Critical{background:var(--crit);color:#fff}.cell.has.High{background:var(--high);color:#fff}.cell.has.Medium{background:var(--medF);color:#1B1B1B}.cell.has.Low{background:var(--low);color:#fff}
+.cell.has:hover{outline:2px solid var(--ink);outline-offset:-2px}
+.cell.me{outline:2px solid var(--ink)}
+.heat .xl{font-size:12px;color:var(--muted);text-align:center;padding-top:6px;line-height:1.25}
+.heat .xt{grid-column:3/-1;text-align:center;font:400 12px var(--sans);color:var(--muted);padding-top:2px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--ink2);margin-top:12px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:10px;height:10px;border-radius:1px;display:inline-block}
+.sbar{display:flex;height:22px;border-radius:1px;overflow:hidden;background:var(--rule2)}
+.sbar i{display:block;height:100%}
+.sbar i+i{border-left:1px solid var(--sheet)}
+@keyframes grow{from{transform:scaleX(0)}}
+.hbars{display:grid;gap:7px 48px}
+@media(min-width:1180px){.hbars{grid-template-columns:1fr 1fr;grid-auto-flow:column;grid-template-rows:repeat(var(--rows),auto)}}
+.hbar{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr) 96px;gap:12px;align-items:center;font-size:13px}
+.hbar .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink2)}
+.hbar .t b{font:500 12.5px var(--sans);color:var(--muted);margin-right:6px}
+.hbar .track{display:flex;height:12px;background:var(--rule2)}
+.hbar .track i{display:block;height:100%}
+.hbar small{font:400 12.5px var(--sans);color:var(--ink2);text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:620px){.hbar{grid-template-columns:110px minmax(0,1fr) 40px}}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+@media(max-width:1060px){.cols{grid-template-columns:1fr}}
+.cols .panel{margin-bottom:0}
+.cols+.panel,.cols+.cols{margin-top:18px}
+.okx{font-weight:700}.okx.y{color:var(--proof)}.okx.n{color:var(--crit)}
+/* legacy hooks used elsewhere */
+.big{font:300 52px/1 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.facts b{font:600 28px var(--cond)}
+</style>
+
+<style>
+/* ── ask ── */
+.thread{display:grid;gap:18px;padding-bottom:120px}
+.ans{animation:rise .35s var(--ease) both}
+.ans .qh{font-family:var(--serif);font-size:25px;line-height:1.15;display:flex;gap:10px;align-items:baseline}
+.ans .qh::before{content:"?";font:600 14px var(--mono);color:var(--paper);background:var(--proof);border-radius:50%;width:22px;height:22px;display:grid;place-items:center;flex:none;transform:translateY(-3px)}
+.und{font:12.5px/1.5 var(--mono);color:var(--muted);margin:6px 0 0 32px}
+.corr{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0 32px}
+.corr span{font-size:12.5px;border:1px dashed var(--high);color:var(--high);border-radius:5px;padding:1px 8px}
+.body{margin:14px 0 0 32px;padding:18px 20px;border-radius:10px;background:var(--sheet);border:1px solid var(--rule);box-shadow:var(--shadow)}
+@media(max-width:620px){.und,.corr,.body{margin-left:0}}
+.verdict{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.verdict .head{font-size:18px;font-weight:600;line-height:1.35;flex:1;min-width:240px}
+.rights{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 4px}
+.rights button{border:1px solid var(--rule);background:var(--raise);border-radius:6px;padding:4px 10px;font-size:13px;display:flex;gap:6px;align-items:center;min-height:32px}
+.rights button b{font-weight:700}
+.rights button.y b{color:var(--proof)}.rights button.n b{color:var(--crit)}
+.rights button[aria-pressed=true]{border-color:var(--ink);background:var(--sheet);box-shadow:var(--shadow)}
+.chain{display:flex;flex-direction:column;gap:0;margin:14px 0 6px;padding-left:4px}
+.step{position:relative;padding:5px 0 5px 24px;font-size:14px}
+.step::before{content:"";position:absolute;left:5px;top:13px;width:9px;height:9px;border-radius:50%;border:2px solid var(--muted);background:var(--sheet)}
+.step:not(:last-child)::after{content:"";position:absolute;left:10px;top:24px;bottom:-6px;width:1.5px;background:var(--rule)}
+.step:first-child::before{background:var(--ink);border-color:var(--ink)}
+.step.last::before{border-color:currentColor;background:currentColor}
+.step.last.y{color:var(--proof)}.step.last.n{color:var(--crit)}
+.step.last span{font-family:var(--mono);font-size:13px;font-weight:600}
+.reason{font-size:13.5px;color:var(--ink2);margin:6px 0 0 24px}
+.blk{margin-top:18px}
+.blk h4{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 6px}
+.kv{display:grid;grid-template-columns:minmax(110px,max-content) minmax(0,1fr);gap:5px 16px;font-size:14px}
+.kv dt{color:var(--muted)}.kv dd{margin:0;font:13px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.related{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:8px}
+.related button{text-align:left;border:1px solid var(--rule);background:var(--raise);border-radius:8px;padding:10px 12px;display:grid;gap:5px;font-size:13.5px}
+.related button:hover{border-color:var(--muted)}
+.foot2{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font:11.5px var(--mono);color:var(--muted);margin-top:16px;padding-top:12px;border-top:1px solid var(--rule2)}
+.composer{position:sticky;bottom:16px;z-index:5}
+.composer .inner{display:flex;gap:8px;align-items:center;padding:8px 8px 8px 14px;border-radius:12px;background:var(--sheet);border:1px solid var(--rule);box-shadow:var(--pop)}
+.composer .gw{position:relative;flex:1}
+.composer input,.pal input{width:100%;border:0;background:transparent;outline:none;font-size:16px;padding:8px 0;position:relative;z-index:1}
+.ghost{position:absolute;inset:0;padding:8px 0;font-size:16px;white-space:pre;overflow:hidden;color:var(--muted);pointer-events:none}
+.ghost .h{color:transparent}
+.hero{padding:30px 0 10px}
+.hero h3{font-family:var(--serif);font-size:clamp(28px,3vw,38px);line-height:1.08;max-width:22ch}
+.hero p{color:var(--ink2);max-width:62ch}
+.groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:20px}
+</style>
+
+<style>
+/* ── palette ── */
+.scrim{position:fixed;inset:0;z-index:50;background:rgb(10 12 16/.38);backdrop-filter:blur(2px);display:none;align-items:flex-start;justify-content:center;padding:11vh 14px 14px}
+.scrim.on{display:flex;animation:fade .14s ease both}
+@keyframes fade{from{opacity:0}}
+.pal{width:min(700px,100%);background:var(--sheet);border:1px solid var(--rule);border-radius:14px;box-shadow:var(--pop);overflow:hidden;animation:rise .2s var(--ease) both}
+.pal .top{display:flex;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--rule)}
+.pal .top svg{color:var(--muted);flex:none}
+.pal .gw{position:relative;flex:1}
+.preview{padding:12px 16px;border-bottom:1px solid var(--rule2);background:var(--raise);display:grid;gap:5px;min-height:62px}
+.preview .u{font:12.5px var(--mono);color:var(--muted)}
+.preview .h{font-size:15px;font-weight:600;display:flex;gap:10px;align-items:center}
+.preview .h .stamp{font-size:10px;padding:2px 7px}
+.res{max-height:min(46vh,420px);overflow:auto;padding:6px}
+.res .grp{font-size:11.5px;color:var(--muted);font-weight:600;letter-spacing:.04em;text-transform:uppercase;padding:9px 10px 4px}
+.res button{width:100%;text-align:left;border:0;background:none;border-radius:7px;padding:8px 10px;display:flex;gap:10px;align-items:center;font-size:14px;min-height:38px}
+.res button .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.res button .k{font:11.5px var(--mono);color:var(--muted)}
+.res button[aria-selected=true]{background:var(--tint)}
+.res button[aria-selected=true] .k{color:var(--proof)}
+.pal .ft{display:flex;gap:14px;padding:8px 14px;border-top:1px solid var(--rule);font-size:12px;color:var(--muted);flex-wrap:wrap}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;padding:18px 20px;font-size:14px}
+</style>
+
+<style>
+/* ── findings, access, explorer, discovery, timeline ── */
+.detail{position:sticky;top:78px;max-height:calc(100vh - 96px);overflow:auto}
+@media(max-width:1060px){.detail{position:static;max-height:none}}
+.detail h3{font-size:19px;font-weight:600;margin:10px 0 10px;line-height:1.3}
+.dhead{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.score{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;margin:14px 0;padding:12px;background:var(--raise);border:1px solid var(--rule2);border-radius:8px}
+.mini{display:grid;grid-template-columns:repeat(5,12px);gap:2px}
+.mini i{width:12px;height:12px;border-radius:2px;background:var(--rule2)}
+.mini i.Low{background:var(--lowT)}.mini i.Medium{background:var(--medT)}.mini i.High{background:var(--highT)}.mini i.Critical{background:var(--critT)}
+.mini i.me{background:currentColor;outline:1.5px solid var(--ink);outline-offset:1px}
+.hist{border-left:2px solid var(--rule);margin:8px 0 0 5px;padding-left:16px;display:grid;gap:12px}
+.hist div{font-size:14px;position:relative}
+.hist div::before{content:"";position:absolute;left:-22px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--sheet);border:2px solid var(--muted)}
+.hist div.v::before{border-color:var(--proof);background:var(--proof)}.hist div.f::before{border-color:var(--crit);background:var(--crit)}
+.hist time{font:11.5px var(--mono);color:var(--muted);display:block}
+.who{display:grid;gap:7px}
+.who div{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:2px 10px;padding:9px 11px;border:1px solid var(--rule);border-radius:8px;align-items:center;background:var(--raise)}
+.av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font:600 12px var(--mono);background:var(--rule2);color:var(--ink2);grid-row:span 2}
+.av.root{background:var(--critT);color:var(--crit)}.av.crowd{background:var(--highT);color:var(--high)}
+.who small{grid-column:2/-1;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
+.tree{font:13px/1.9 var(--mono);max-height:68vh;overflow:auto;padding:8px 6px}
+.tree button{all:unset;cursor:pointer;display:flex;gap:6px;align-items:center;white-space:nowrap;padding:0 8px;border-radius:5px}
+.tree button:hover{background:var(--rule2)}
+.tree button[aria-pressed=true]{background:var(--tint);color:var(--proof)}
+.tree .hid{opacity:.6}
+.tree .tag{font:600 10.5px var(--sans);padding:0 7px;border-radius:8px;background:var(--rule2);color:var(--ink2)}
+.tree .tag.Restricted{background:var(--critT);color:var(--crit)}.tree .tag.Confidential{background:var(--highT);color:var(--high)}
+.tree .fd{width:12px;color:var(--muted);flex:none}
+.qlist{display:grid;gap:7px}
+.qlist button{text-align:left;border:1px solid var(--rule);background:var(--sheet);border-radius:9px;padding:11px 13px;display:grid;gap:3px;box-shadow:var(--shadow);transition:border-color .12s}
+.qlist button:hover{border-color:var(--muted)}
+.qlist button[aria-pressed=true]{border-color:var(--proof);box-shadow:inset 3px 0 0 var(--proof),var(--shadow)}
+.qlist small{color:var(--muted);font-size:13px}
+.qlist .ct{font:600 11.5px var(--mono);color:var(--muted)}
+.qlist .ct b{color:var(--ink)}
+.tl{position:relative;display:grid;gap:0}
+.day{font:600 12px var(--mono);color:var(--muted);padding:16px 0 6px}
+.ev{display:grid;grid-template-columns:78px 18px minmax(0,1fr);gap:0 10px;font-size:14px;padding:7px 0}
+.ev time{font:12px var(--mono);color:var(--muted);text-align:right;padding-top:2px}
+.ev .d{position:relative}
+.ev .d::before{content:"";position:absolute;left:4px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.ev .d::after{content:"";position:absolute;left:8.5px;top:18px;bottom:-14px;width:1.5px;background:var(--rule)}
+.ev.Auditd .d::before{background:var(--proof)}.ev.SnapshotDiff .d::before{background:var(--ink)}.ev.WindowsSecurityLog .d::before{background:var(--high)}.ev.Timestamp .d::before{background:transparent;border:1.5px solid var(--muted)}
+.ev .src{font:600 11.5px var(--sans);color:var(--muted);margin-left:6px}
+.chk{display:grid;gap:10px}
+.chk div{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;font-size:14px}
+pre.term{background:var(--code);color:var(--codeink);font:12.5px/1.55 var(--mono);padding:18px;border-radius:10px;max-height:72vh;overflow:auto;white-space:pre;margin:0}
+.big{font:400 64px/1 var(--serif);font-variant-numeric:tabular-nums}
+</style>
+
+<style>
+/* ── corporate overrides for the remaining views ── */
+.ans .qh{font:500 17px/1.35 var(--sans)}
+.ans .qh::before{content:none}
+.body,.composer .inner,.related button,.qlist button,.who div,.score,.rights button,.res button,.pal,pre.term,.corr span{border-radius:var(--r)}
+.body,.qlist button{box-shadow:none}
+.composer .inner{box-shadow:0 8px 28px -12px rgb(11 37 69/.3)}
+.hero h3{font:500 24px/1.25 var(--sans);letter-spacing:-.01em}
+.corr span{border:1px solid var(--rule);background:var(--raise);color:var(--ink2)}
+.step:first-child::before{background:var(--navy);border-color:var(--navy)}
+.verdict .head{font-size:16px}
+.detail h3{font-size:17px}
+.av{border-radius:0;background:none!important;color:var(--muted)!important;width:20px;height:20px}
+.av svg{width:16px;height:16px}
+.who div{grid-template-columns:20px minmax(0,1fr) auto;background:var(--sheet)}
+.tree .tag{border-radius:2px;background:none;border:1px solid var(--rule);color:var(--muted)}
+.tree .tag.Restricted,.tree .tag.Confidential{background:none;color:var(--ink2);border-color:var(--ink2)}
+.tree button[aria-pressed=true]{background:var(--rule2);color:var(--ink)}
+.qlist button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.res button[aria-selected=true]{background:var(--accentT)}.res button[aria-selected=true] .k{color:var(--accent)}
+.mini i.me{outline-color:var(--ink)}
+.ev.Auditd .d::before{background:var(--accent)}.ev.WindowsSecurityLog .d::before{background:var(--ink2)}
+.mini i.Low,.mini i.Medium{background:var(--rule2)}.mini i.High{background:var(--highT)}.mini i.Critical{background:var(--critT)}.mini i.me{background:var(--ink)!important;outline:none}
+.rights button.y b{color:var(--accent)}.rights button b svg{width:14px;height:14px;vertical-align:-2px}
+.okx svg{width:15px;height:15px;vertical-align:-3px}
+.step.last.y{color:var(--accent)}
+.ans{animation:rise .15s both}
+</style>
+
+<div class="scrim" id="scrim" aria-hidden="true">
+  <div class="pal" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="top"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <div class="gw"><div class="ghost" id="pghost"></div><input id="pin" autocomplete="off" spellcheck="false" placeholder="Ask a question, or jump to a finding, folder or section" aria-label="Search" aria-controls="pres"></div><kbd>Esc</kbd></div>
+    <div class="preview" id="pprev"></div>
+    <div class="res" id="pres" role="listbox"></div>
+    <div class="ft"><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> open</span><span><kbd>Tab</kbd> complete a name</span><span>Questions are parsed in your browser with VERA's grammar; answers are the engine's own.</span></div>
+  </div>
+</div>
+<div class="scrim" id="keys" aria-hidden="true"><div class="pal" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+  <div class="top"><b style="flex:1">Keyboard</b><kbd>Esc</kbd></div>
+  <div class="keys"><span><kbd>/</kbd> <kbd>Ctrl K</kbd></span><span>Ask, or jump anywhere</span><span><kbd>Tab</kbd></span><span>Complete an account or folder name while asking</span>
+  <span><kbd>g</kbd> then <kbd>d</kbd> <kbd>a</kbd> <kbd>f</kbd> <kbd>x</kbd> <kbd>s</kbd> <kbd>t</kbd> <kbd>e</kbd></span><span>Dashboard, Ask, Findings, Explorer, Discovery, Timeline, Evidence</span>
+  <span><kbd>j</kbd> <kbd>k</kbd></span><span>Next and previous finding</span><span><kbd>h</kbd></span><span>Switch host</span><span><kbd>?</kbd></span><span>This sheet</span></div></div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="ask.js"></script>
+<script>
+{
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => Number(n ?? 0).toLocaleString('en-US');
+const dt = s => s ? String(s).replace('T', ' ').slice(0, 16) : '';
+const isOpen = f => !['Verified', 'Closed'].includes(f.status);
+const isActive = f => isOpen(f) && f.status !== 'RiskAccepted';
+const ST = { RemediationPlanned: 'Remediation planned', RiskAccepted: 'Risk accepted', VerificationFailed: 'Verification failed' };
+const statusText = s => ST[s] || s;
+const sv = d => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  check: sv('<path d="M20 6 9 17l-5-5"/>'), x: sv('<path d="M18 6 6 18M6 6l12 12"/>'), half: sv('<circle cx="12" cy="12" r="8"/><path d="M12 4v16"/>'),
+  user: sv('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'), users: sv('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>'),
+  key: sv('<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3"/>'), shield: sv('<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/>'),
+  up: sv('<path d="M12 19V5M5 12l7-7 7 7"/>'), down: sv('<path d="M12 5v14M5 12l7 7 7-7"/>'), sort: sv('<path d="m7 15 5 5 5-5M7 9l5-5 5 5"/>'),
+  density: sv('<path d="M3 6h18M3 12h18M3 18h18"/>'),
+};
+const badge = (kind, text) => `<span class="stamp ${kind === 'no' ? 'no' : kind === 'partly' ? 'partly' : ''}">${kind === 'no' ? ICON.x : kind === 'partly' ? ICON.half : ICON.check}${esc(text)}</span>`;
+const VERDICT = { yes: 'Yes', no: 'No', partly: 'Partly' };
+const band = s => s >= 17 ? 'Critical' : s >= 10 ? 'High' : s >= 5 ? 'Medium' : 'Low';
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+const store = { get(k, d) { try { const v = localStorage.getItem('vera.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('vera.' + k, JSON.stringify(v)); } catch {} } };
+
+let D, H, C;   // data, current host, ask context
+const S = { fSort: { k: 'score', d: -1 }, host: 0, fFilter: 'open', fQuery: '', fCell: null, fSel: null, acct: null, path: null, net: false, q: null, node: null, treeQ: '', tSrc: 'all', tPath: '', term: 't_findings', thread: [] };
+
+// ───────────── loading ─────────────
+async function load() {
+  const res = await fetch('demo-data.json');
+  const total = +res.headers.get('content-length') || 0;
+  const reader = res.body.getReader(); const parts = []; let got = 0;
+  while (true) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; const p = $('#prog'); if (p) p.textContent = `Loading the lab run… ${fmt(Math.round(got / 1024))} KB${total ? ` of ${fmt(Math.round(total / 1024))} KB` : ''}`; }
+  const all = new Uint8Array(got); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+  D = JSON.parse(new TextDecoder().decode(all));
+  start();
+}
+
+function setHost(i) {
+  S.host = i; H = D.hosts[i]; C = VeraAsk.makeContext(H, D.findings);
+  S.acct = S.path = S.q = S.node = null; S.fCell = null;
+  document.querySelectorAll('#hosts button').forEach((b, j) => b.setAttribute('aria-pressed', j === i));
+  const ex = H.ask.examples; $("#asktrig-text").textContent = `Search, or ask: ${ex[0]}?`;
+}
+
+function start() {
+  $('#kbd-k').textContent = mac ? '⌘ K' : 'Ctrl K';
+  $('#hosts').innerHTML = D.hosts.map((h, i) => `<button aria-pressed="false" data-i="${i}" title="${esc(h.osVersion)}"><span class="dot ${h.fixture ? 'fx' : ''}"></span>${esc(h.name)}<span class="note">${h.fixture ? 'fixture' : 'live'}</span></button>`).join('');
+  $('#hosts').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setHost(+b.dataset.i); route(); toast(`Now showing ${H.name}`); } });
+  setHost(0);
+  $('#n-findings').textContent = D.findings.filter(isActive).length;
+  window.addEventListener('hashchange', route);
+  $('#asktrig').addEventListener('click', () => openPal());
+  $('#theme').addEventListener('click', toggleTheme);
+  $('#density').addEventListener('click', () => { const c = document.documentElement.dataset.density === 'compact' ? '' : 'compact'; document.documentElement.dataset.density = c; store.set('density', c); toast(c ? 'Compact rows' : 'Comfortable rows'); });
+  { const dn = store.get('density', ''); if (dn) document.documentElement.dataset.density = dn; }
+  initTips();
+  $('#help').addEventListener('click', () => openSheet());
+  initTheme(); initKeys(); initPalette();
+  route();
+}
+
+// ───────────── theme ─────────────
+function initTheme() { const t = store.get('theme', null); if (t) document.documentElement.dataset.theme = t; }
+function toggleTheme() {
+  const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const next = cur === 'dark' ? 'light' : 'dark';
+  const apply = () => { document.documentElement.dataset.theme = next; };
+  document.startViewTransition && !reduced ? document.startViewTransition(apply) : apply();
+  store.set('theme', next);
+}
+
+// ───────────── routing ─────────────
+const VIEWS = { dashboard: ['Dashboard', dashboard], ask: ['Query', askView], findings: ['Findings', findings], access: ['Access', access], explorer: ['Explorer', explorer],
+  discovery: ['Discovery', discovery], timeline: ['Timeline', timeline], evidence: ['Evidence', evidence], terminal: ['Terminal', terminal], tests: ['Tests', tests] };
+
+function parseHash() {
+  const h = decodeURIComponent(location.hash.slice(1) || 'dashboard');
+  const [view, ...rest] = h.split('/');
+  return { view: VIEWS[view] ? view : 'dashboard', arg: rest.join('/') };
+}
+
+let lastView = null;
+function route() {
+  const { view, arg } = parseHash();
+  if (view === 'findings' && arg) { S.fSel = arg; if (!filterFindings().some(f => f.id === arg)) S.fFilter = 'all'; }
+  const render = () => {
+    document.querySelectorAll('#nav a').forEach(a => a.toggleAttribute('aria-current', false));
+    document.querySelector(`#nav a[href="#${view}"]`)?.setAttribute('aria-current', 'page');
+    const [title, fn] = VIEWS[view];
+    const sc = H.scans.at(-1);
+    const m = $('#main');
+    m.innerHTML = view === 'dashboard' ? '<div id="vtools" hidden></div><div id="view"></div>' : `<div class="vh"><div><h2>${esc(title)}</h2><div class="status">${esc(H.name)} · ${esc(H.platform)}${H.fixture ? ' fixture (synthetic)' : ''} · scanned ${esc(dt(sc.finished))} UTC as ${esc(H.latest.ranAs)} · ${fmt(sc.objects)} objects · ${sc.errors} unreadable</div></div><div id="vtools"></div></div><div id="view"></div>`;
+    fn($('#view'), arg);
+    document.title = `${title} · VERA`;
+    if (view !== lastView) window.scrollTo({ top: 0 });
+    lastView = view;
+  };
+  document.startViewTransition && !reduced && lastView !== null ? document.startViewTransition(render) : render();
+}
+const go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
+
+// ───────────── shared renderers ─────────────
+const rate = f => f.rating ? `<span class="rate ${esc(f.rating)}">${esc(f.rating)} <b>${esc(f.score)}</b></span>` : '<span class="rate none">Review</span>';
+const stat = f => ['Verified', 'Closed'].includes(f.status) ? badge('yes', statusText(f.status)) : f.status === 'VerificationFailed' ? badge('no', 'Fix rejected') : f.status === 'RiskAccepted' ? '<span class="pill warn">Risk accepted</span>' : ['RemediationPlanned', 'Remediated'].includes(f.status) ? `<span class="pill plan">${esc(statusText(f.status))}</span>` : `<span class="pill">${esc(statusText(f.status))}</span>`;
+const hostName = id => (D.hosts.find(h => h.id === id) || {}).name || id;
+const finding = id => D.findings.find(f => f.id === id);
+function initTips() {
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip);
+  let cur = null;
+  const place = e => { const r = tip.getBoundingClientRect(); let x = e.clientX + 14, y = e.clientY + 14; if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14; if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14; tip.style.left = x + 'px'; tip.style.top = y + 'px'; };
+  document.addEventListener('mouseover', e => { const t = e.target.closest('[data-tip]'); if (t === cur) return; cur = t; if (!t) { tip.classList.remove('on'); return; } tip.textContent = t.dataset.tip; tip.classList.add('on'); place(e); });
+  document.addEventListener('mousemove', e => { if (cur) place(e); });
+  document.addEventListener('scroll', () => { cur = null; tip.classList.remove('on'); }, true);
+}
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 1600); }
+function bindCopy(v) { v.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async e => { e.stopPropagation(); try { await navigator.clipboard.writeText(b.dataset.copy); toast('Copied'); } catch { toast('Select the text to copy it'); } })); }
+const codeBlock = t => `<div class="code"><button class="copy" data-copy="${esc(t)}">Copy</button>${esc(t)}</div>`;
+function countUp(root) {
+  root.querySelectorAll('[data-count]').forEach(el => {
+    const target = +el.dataset.count, dec = +(el.dataset.dec || 0), suffix = el.dataset.suf || '';
+    el.textContent = (dec ? target.toFixed(dec) : fmt(target)) + suffix;
+  });
+}
+function table(cols, rows, opts = {}) {
+  return `<div class="scroll"><table class="${opts.stack ? 'stack' : ''}"><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((x, i) => `<td data-l="${esc(cols[i])}" class="${opts.mono?.includes(i) ? 'm' : ''}">${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function initials(n) { const s = n.replace(/^.*\\/, '').replace(/[^A-Za-z0-9]/g, ' ').trim(); const p = s.split(/\s+/); return (p.length > 1 ? p[0][0] + p[1][0] : s.slice(0, 2)).toUpperCase(); }
+
+// ───────────── dashboard: a one-page management report ─────────────
+// Black, grey and blue; red and amber only where something needs attention.
+const RATINGS = ['Critical', 'High', 'Medium', 'Low'];
+const RC = { Critical: 'var(--crit)', High: 'var(--high)', Medium: 'var(--b4)', Low: 'var(--b2)' };
+const IMPACT = ['Public', 'Internal', '—', 'Confidential', 'Restricted'];
+const LIKELY = ['Rare', 'Unlikely', 'Possible', 'Likely', 'Almost certain'];
+const fdate = s => { if (!s) return ''; const d = new Date(s); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) + ', ' + d.toISOString().slice(11, 16) + ' UTC'; };
+const pct = (n, t) => t ? Math.round(n / t * 100) : 0;
+// outstanding work first, finished work last
+const STATUS = [
+  ['Open', 'Open', 'var(--low)', f => ['Open', 'Reopened'].includes(f.status)],
+  ['Planned', 'Remediation planned', 'var(--b3)', f => ['RemediationPlanned', 'Remediated'].includes(f.status)],
+  ['Accepted', 'Risk accepted', 'var(--b2)', f => f.status === 'RiskAccepted'],
+  ['Rejected', 'Fix rejected by re-scan', 'var(--crit)', f => f.status === 'VerificationFailed'],
+  ['Verified', 'Fixed and verified', 'var(--b5)', f => ['Verified', 'Closed'].includes(f.status)],
+];
+
+function dashboard(v) {
+  const F = D.findings, act = F.filter(isActive);
+  const asOf = D.hosts.map(h => h.scans.at(-1).finished).sort().at(-1);
+  // the register as the first scans left it: everything raised before a re-scan first verified (or rejected) a fix
+  const rescan = F.flatMap(f => f.history || []).filter(e => ['Verified', 'VerificationFailed'].includes(e.to)).map(e => e.time).sort()[0];
+  const atFirst = rescan ? F.filter(f => f.created < rescan) : F;
+  const cnt = (list, r) => list.filter(f => f.rating === r).length;
+  const ver = F.filter(f => ['Verified', 'Closed'].includes(f.status)).length, rej = F.filter(f => f.status === 'VerificationFailed').length;
+  const planned = F.filter(f => ['RemediationPlanned', 'Remediated'].includes(f.status)).length, acc = F.filter(f => f.status === 'RiskAccepted').length;
+  const kchecks = (D.t_tests.match(/([\d,]+) checks against the kernel/) || [, '0'])[1];
+  const passed = +((D.t_tests.match(/(\d+) passed/) || [, 0])[1]);
+  const worst = act.slice().sort((a, b) => (b.score || 0) - (a.score || 0))[0];
+  const delta = (now, then) => { const d = now - then; return d === 0 ? 'No change since first scan' : `<span class="${d < 0 ? 'dn' : 'up'}">${d < 0 ? '−' : '+'}${Math.abs(d)}</span> since first scan`; };
+  const crit = cnt(act, 'Critical'), high = cnt(act, 'High'), ml = cnt(act, 'Medium') + cnt(act, 'Low');
+
+  v.innerHTML = `
+  <div class="dh">
+    <div><div class="crumb">Overview</div><h1>Access risk overview</h1>
+      <div class="meta"><span>${D.hosts.length} hosts</span><span>Data as of ${esc(fdate(asOf))}</span><span>${F.length} findings in register</span><span>VERA ${esc(D.version)}</span></div></div>
+    <div class="noprint" style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" id="dprint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><rect x="6" y="14" width="12" height="7"/></svg>Export PDF</button>
+      <button class="btn" id="dreg">Findings register</button>
+      <button class="btn primary" id="dask">Query</button>
+    </div>
+  </div>
+
+  <section class="panel"><div class="ph"><h3>Executive summary</h3></div>
+    <div class="exec">
+      <div><div class="k"><i>01</i>Exposure</div><p><b>${crit} critical and ${high} high-rated findings remain open</b> across ${D.hosts.length} hosts. The most severe is ${esc(worst?.title || '—')} (${esc(worst?.id || '')}, score ${esc(worst?.score || '')}).</p></div>
+      <div><div class="k"><i>02</i>Remediation</div><p><b>${ver} of ${ver + rej} claimed fixes were confirmed by re-scan.</b> ${rej} ${rej === 1 ? 'was' : 'were'} rejected because the condition was still present; ${planned} ${planned === 1 ? 'remediation is' : 'remediations are'} planned and ${acc} risk ${acc === 1 ? 'acceptance is' : 'acceptances are'} on record.</p></div>
+      <div><div class="k"><i>03</i>Assurance</div><p><b>Access decisions match the operating system.</b> ${esc(kchecks)} checks against the Linux kernel with no disagreements; ${passed} automated tests pass. The evidence pack is sealed and its signature verified.</p></div>
+    </div></section>
+
+  <div class="kpis">
+    ${[['Critical open', crit, delta(crit, cnt(atFirst, 'Critical')), crit ? 'warn' : '', 'open:critical'],
+       ['High open', high, delta(high, cnt(atFirst, 'High')), high ? 'amber' : '', 'open:high'],
+       ['Medium and low open', ml, delta(ml, cnt(atFirst, 'Medium') + cnt(atFirst, 'Low')), '', 'open:'],
+       ['Fixes verified', ver, `${pct(ver, ver + rej)}% of claimed fixes`, '', 'verified:'],
+       ['Fixes rejected', rej, 'Condition still present', rej ? 'warn' : '', 'failed:'],
+       ['Risk accepted', acc, acc ? 'Time-limited exceptions' : 'None on record', '', 'accepted:']]
+      .map(([l, n, d, cls, go]) => `<button class="kpi ${cls}" data-go="${go}"><span class="l">${l}</span><b>${fmt(n)}</b><span class="d">${d}</span></button>`).join('')}
+  </div>
+
+  <div class="cols">
+    <section class="panel"><div class="ph"><h3><span class="fig">Figure 1</span>Open findings by impact and likelihood</h3></div>
+      <div class="pb">${heatmap()}</div>
+      <div class="src">Impact is the data classification of the affected path; likelihood comes from the rule, one step higher when reachable over the network. Score = impact × likelihood.</div></section>
+    <section class="panel"><div class="ph"><h3><span class="fig">Figure 2</span>Remediation status by host</h3></div>
+      <div class="pb">${statusFigure()}</div>
+      <div class="src">A fix counts only after a later scan re-reads the target and the condition is gone.</div></section>
+  </div>
+
+  <section class="panel"><div class="ph"><h3><span class="fig">Figure 3</span>Priority actions</h3><button class="btn noprint" id="dall" style="min-height:28px;padding:2px 10px">All open findings</button></div>
+    ${actionsTable(act)}
+    <div class="src">Top eight open findings by score.</div></section>
+
+  <section class="panel"><div class="ph"><h3><span class="fig">Figure 4</span>Open findings by control area</h3></div>
+    <div class="pb">${ruleFigure()}</div>
+    <div class="src">Rules map to ISO/IEC 27001:2022 Annex A and CIS Controls v8.</div></section>
+
+  <section class="panel"><div class="ph"><h3><span class="fig">Figure 5</span>Scan coverage and audit readiness</h3></div>
+    ${hostTable()}
+    <div class="src">vera-lab-01 was scanned live as root. WIN-LAB-01 is a synthetic lab fixture.</div></section>`;
+  $('#dprint').addEventListener('click', () => window.print());
+  $('#dreg').addEventListener('click', () => { S.fCell = null; S.fFilter = 'all'; S.fQuery = ''; go('findings'); });
+  $('#dall').addEventListener('click', () => { S.fCell = null; S.fFilter = 'open'; S.fQuery = ''; go('findings'); });
+  $('#dask').addEventListener('click', () => openPal());
+  v.querySelectorAll('.kpi').forEach(b => b.addEventListener('click', () => { const [f, q] = b.dataset.go.split(':'); S.fCell = null; S.fFilter = f; S.fQuery = q; go('findings'); }));
+  v.querySelectorAll('.cell.has').forEach(b => b.addEventListener('click', () => { S.fCell = [+b.dataset.i, +b.dataset.l]; S.fFilter = 'open'; S.fQuery = ''; go('findings'); }));
+  v.querySelectorAll('tr[data-id]').forEach(r => r.addEventListener('click', () => go('findings/' + r.dataset.id)));
+}
+
+function heatmap(sel) {
+  const act = D.findings.filter(f => isActive(f) && f.impact);
+  const shade = n => n === 0 ? '' : n === 1 ? 'n1' : n <= 3 ? 'n2' : n <= 6 ? 'n3' : 'n4';
+  let h = '<div class="heat" role="grid" aria-label="Open findings by impact and likelihood"><div class="yt">Likelihood</div>';
+  for (let l = 5; l >= 1; l--) {
+    h += `<span class="ax">${LIKELY[l - 1]}</span>`;
+    for (let i = 1; i <= 5; i++) {
+      const list = act.filter(f => f.impact === i && f.likelihood === l), n = list.length, b = band(i * l);
+      const tip = `Impact ${i} (${IMPACT[i - 1]}) × likelihood ${l} (${LIKELY[l - 1]}) = ${i * l}, ${b}\n${n ? `${n} open: ` + list.slice(0, 4).map(f => `\n${f.id}  ${f.title}`).join('') + (n > 4 ? `\n+ ${n - 4} more` : '') : 'No open findings'}`;
+      h += `<button class="cell ${shade(n)} ${n ? 'has' : ''} ${n && b === 'Critical' ? 'cz' : n && b === 'High' ? 'hz' : ''} ${sel && sel[0] === i && sel[1] === l ? 'me' : ''}" data-i="${i}" data-l="${l}" data-tip="${esc(tip)}" aria-label="${esc(tip)}" ${n ? '' : 'tabindex="-1"'}>${n || ''}</button>`;
+    }
+  }
+  h += '<span></span><span></span>' + IMPACT.map((x, i) => `<span class="xl">${i + 1}<br>${x}</span>`).join('') + '<span class="xt">Impact (data classification)</span></div>';
+  return h + `<div class="legend"><span>Count</span>${[['1', 'var(--b1)'], ['2–3', 'var(--b2)'], ['4–6', 'var(--b3)'], ['7+', 'var(--b4)']].map(([t, c]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}
+    <span style="margin-left:8px"><i style="background:var(--crit);width:3px"></i>Critical band (score ≥ 17)</span><span><i style="background:var(--high);width:3px"></i>High band (10–16)</span></div>`;
+}
+const matrix = heatmap;
+
+function statusFigure() {
+  const all = D.findings;
+  const rows = D.hosts.map(h => { const fs = all.filter(f => f.hostId === h.id); return { h, fs, parts: STATUS.map(([k, label, c, t]) => ({ k, label, c, n: fs.filter(t).length })) }; });
+  return rows.map(r => `<div style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px"><span style="font-weight:500">${esc(r.h.name)}</span><span class="note">${r.fs.length} findings</span></div>
+      <div class="sbar" role="img" aria-label="${esc(r.parts.map(p => `${p.label} ${p.n}`).join(', '))}">${r.parts.filter(p => p.n).map(p => `<i style="width:${p.n / r.fs.length * 100}%;background:${p.c}" data-tip="${esc(`${r.h.name}\n${p.label}: ${p.n} of ${r.fs.length} (${pct(p.n, r.fs.length)}%)`)}"></i>`).join('')}</div></div>`).join('')
+    + `<div class="scroll"><table style="margin-top:6px"><thead><tr><th>Status</th>${D.hosts.map(h => `<th class="r">${esc(h.name)}</th>`).join('')}<th class="r">Total</th><th class="r">Share</th></tr></thead><tbody>
+      ${STATUS.map(([k, label, c, t]) => { const n = all.filter(t).length; return `<tr><td><span style="display:inline-block;width:10px;height:10px;background:${c};margin-right:8px;vertical-align:-1px;border-radius:1px"></span>${label}</td>${D.hosts.map(h => `<td class="r">${all.filter(f => f.hostId === h.id && t(f)).length}</td>`).join('')}<td class="r" style="font-weight:500">${n}</td><td class="r">${pct(n, all.length)}%</td></tr>`; }).join('')}
+      </tbody></table></div>`;
+}
+
+function ruleFigure() {
+  const by = {};
+  D.findings.filter(isActive).forEach(f => { (by[f.ruleId] = by[f.ruleId] || { name: f.ruleName, n: 0, r: {} }); by[f.ruleId].n++; const r = f.rating || 'Low'; by[f.ruleId].r[r] = (by[f.ruleId].r[r] || 0) + 1; });
+  const list = Object.entries(by).sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0]));
+  const max = Math.max(...list.map(x => x[1].n));
+  // critical and high portions in their warning colours; the rest of the bar is blue
+  return `<div class="hbars" style="--rows:${Math.ceil(list.length / 2)}">${list.map(([id, x]) => {
+      const crit = x.r.Critical || 0, high = x.r.High || 0, rest = x.n - crit - high;
+      const tip = `${id} ${x.name}\n${x.n} open` + RATINGS.filter(r => x.r[r]).map(r => `\n${r}: ${x.r[r]}`).join('');
+      return `<div class="hbar" data-tip="${esc(tip)}"><span class="t"><b>${esc(id)}</b>${esc(x.name)}</span>
+      <span class="track"><i style="width:${x.n / max * 100}%;background:var(--b4)"></i></span><small>${x.n}${crit ? ` <span class="c-Critical" style="font-weight:500">· ${crit} critical</span>` : ''}</small></div>`; }).join('')}</div>`;
+}
+
+function actionsTable(act) {
+  const top = act.slice().sort((a, b) => (b.score || 0) - (a.score || 0) || a.id.localeCompare(b.id)).slice(0, 8);
+  return `<div class="scroll"><table class="stack"><thead><tr><th class="r">#</th><th>ID</th><th>Rating</th><th>Finding</th><th>Host</th><th>Owner</th><th>Due</th></tr></thead><tbody>${top.map((f, i) =>
+    `<tr class="click" data-id="${esc(f.id)}"><td class="r note" data-l="#">${i + 1}</td><td class="idc" data-l="ID">${esc(f.id)}</td><td class="nw" data-l="Rating">${rate(f)}</td><td data-l="Finding">${esc(f.title)}<div class="note">${esc(f.ruleId)} ${esc(f.ruleName)}</div></td><td class="nw" data-l="Host">${esc(hostName(f.hostId))}</td><td data-l="Owner">${f.owner ? esc(f.owner) : '<span class="note">Unassigned</span>'}</td><td class="nw" data-l="Due">${esc(f.dueDate || '—')}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function hostTable() {
+  return `<div class="scroll"><table class="stack"><thead><tr><th>Host</th><th>Platform</th><th>Source</th><th class="r">Objects</th><th class="r">Permission sets</th><th>Last scan</th><th class="r">Critical</th><th class="r">High</th><th class="r">Medium</th><th class="r">Low</th><th class="r">Verified</th><th>Audit readiness</th></tr></thead><tbody>
+    ${D.hosts.map(h => { const fs = D.findings.filter(f => f.hostId === h.id), a = fs.filter(isActive); const ok = h.readiness.filter(r => r.ok).length;
+      const n = r => a.filter(f => f.rating === r).length;
+      return `<tr><td class="nw" data-l="Host" style="font-weight:500">${esc(h.name)}</td><td data-l="Platform">${esc(h.platform)}<div class="note">${esc(h.osVersion)}</div></td><td class="nw" data-l="Source">${h.fixture ? '<span class="pill">Lab fixture</span>' : '<span class="pill ok">Live scan</span>'}</td>
+        <td class="r" data-l="Objects">${fmt(h.scans.at(-1).objects)}</td><td class="r" data-l="Sets">${fmt(h.latest.sets)}</td><td class="nw" data-l="Last scan">${esc(fdate(h.scans.at(-1).finished))}</td>
+        <td class="r ${n('Critical') ? 'c-Critical' : 'note'}" data-l="Critical">${n('Critical')}</td><td class="r ${n('High') ? 'c-High' : 'note'}" data-l="High">${n('High')}</td><td class="r" data-l="Medium">${n('Medium')}</td><td class="r" data-l="Low">${n('Low')}</td>
+        <td class="r" data-l="Verified">${fs.filter(f => ['Verified', 'Closed'].includes(f.status)).length}</td>
+        <td class="nw" data-l="Readiness" data-tip="${esc(h.readiness.map(r => `${r.ok ? '✓' : '✕'} ${r.check}`).join('\n'))}"><span class="okx ${ok === h.readiness.length ? 'y' : 'n'}">${ok === h.readiness.length ? ICON.check : ICON.x}</span> ${ok} of ${h.readiness.length} checks</td></tr>`; }).join('')}
+    </tbody></table></div>`;
+}
+
+// ───────────── ask ─────────────
+function lookup(it) {
+  let a = H.ask.answers[it.key];
+  if (!a && it.kind === 'Finding') for (const h of D.hosts) if (h.ask.answers[it.key]) { a = h.ask.answers[it.key]; break; }
+  return a || null;
+}
+
+function resolveAnswer(q) {
+  const t0 = performance.now();
+  const it = VeraAsk.parse(C, q);
+  const parseMs = performance.now() - t0;
+  const ans = it.kind === 'Help' ? null : lookup(it);
+  let understood = ans?.understood, head = ans?.headline, verdict = ans?.verdict, v = null;
+  if (it.kind === 'Can' && ans) {
+    const o = H.ask.objects.find(x => x.path === it.path);
+    const who = it.anyone ? 'anyone' : (it.accountName || it.accountId);
+    const r = VeraAsk.canHeadline(it, ans, who, o?.dir);
+    head = r.text; verdict = r.verdict; v = r.v;
+    understood = `Can ${who} ${it.right ? VeraAsk.verb(it.right, o?.dir) : 'access'} ${it.path}${it.network ? ' over the network' : ''}?`;
+  }
+  return { q, it, ans, understood, head, verdict, v, parseMs };
+}
+
+function ask(q, opts = {}) {
+  q = q.trim(); if (!q) return;
+  const r = resolveAnswer(q);
+  S.thread.push({ ...r, host: S.host, id: Math.random().toString(36).slice(2) });
+  const recent = store.get('recent', []).filter(x => x !== q); recent.unshift(q); store.set('recent', recent.slice(0, 8));
+  $('#n-ask').textContent = S.thread.length;
+  closePal();
+  if (parseHash().view === 'ask') { appendAnswer(S.thread.at(-1)); }
+  else go('ask');
+}
+
+function askView(v) {
+  $('#vtools').innerHTML = S.thread.length ? '<button class="btn" id="clear">Clear conversation</button>' : '';
+  $('#clear')?.addEventListener('click', () => { S.thread = []; $('#n-ask').textContent = ''; route(); });
+  const ex = H.ask.examples;
+  const groups = [
+    ['Access', ex.filter(q => /^(can|who can|what can)/.test(q)).concat(['can anyone read ' + (C.win ? 'Board' : 'board')]).slice(0, 4)],
+    ['Risk and proof', ['critical findings', 'what was verified', 'what failed verification', ex.find(q => /root|admin/.test(q)) || 'who can become root']],
+    ['Hidden and changed', [C.win ? 'hidden files' : 'hidden files in /tmp', C.win ? 'files with alternate data streams' : 'setuid files', 'what changed since the last scan', C.win ? 'what changed in HR' : 'what changed in /srv/hr']],
+  ];
+  const recent = store.get('recent', []);
+  v.innerHTML = `<div class="thread" id="thread">${S.thread.length ? '' : `<div class="hero rise"><h3>Query access, changes and findings in plain language.</h3>
+      <p>Questions are parsed by a fixed grammar and answered by the access engine, with the reasoning shown. Runs locally; no model and no network call.</p>
+      <div class="groups">${groups.map(([t, qs]) => `<div><div class="lbl">${esc(t)}</div><div class="chips">${qs.map(q => `<button class="chip q" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>`).join('')}
+      ${recent.length ? `<div><div class="lbl">Recent</div><div class="chips">${recent.slice(0, 4).map(q => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>` : ''}</div></div>`}</div>
+    <div class="composer"><div class="inner"><div class="gw"><div class="ghost" id="cghost"></div><input id="cin" autocomplete="off" spellcheck="false" placeholder="Ask a follow-up, e.g. ${esc(ex[1] || 'who can read board')}" aria-label="Query"></div><button class="btn primary" id="csend">Run</button></div></div>`;
+  v.querySelectorAll('[data-q]').forEach(b => b.addEventListener('click', () => ask(b.dataset.q)));
+  S.thread.forEach(t => appendAnswer(t, true));
+  const cin = $('#cin');
+  wireGhost(cin, $('#cghost'));
+  cin.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const q = cin.value; cin.value = ''; $('#cghost').innerHTML = ''; ask(q); } });
+  $('#csend').addEventListener('click', () => { const q = cin.value; cin.value = ''; ask(q); });
+  if (!S.thread.length && matchMedia('(pointer:fine)').matches) cin.focus();
+}
+
+function appendAnswer(t, quiet) {
+  const th = $('#thread'); if (!th) return;
+  th.querySelector('.hero')?.remove();
+  const el = document.createElement('article');
+  el.className = 'ans'; el.innerHTML = answerHtml(t);
+  th.appendChild(el);
+  bindAnswer(el, t);
+  if (!quiet) el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+}
+
+function answerHtml(t) {
+  const { q, it, ans } = t;
+  const host = D.hosts[t.host];
+  let h = `<div class="qh">${esc(q)}</div>`;
+  if (it.kind !== 'Help' && ans) h += `<div class="und">Understood: ${esc(t.understood)}${t.host !== S.host ? ` (on ${esc(host.name)})` : ''}</div>`;
+  if (it.corrections.length) h += `<div class="corr">${it.corrections.map(c => `<span>${esc(c)}</span>`).join('')}</div>`;
+  h += '<div class="body">';
+  if (it.kind === 'Help' || !ans) {
+    const msg = it.kind === 'Help' ? (it.miss || 'Try one of these.') : `VERA understood this as “${it.key.split('|')[0]}” about ${esc(it.path || it.accountName || '')}, but this demo only ships answers for the lab's folders and accounts. On a real install VERA answers for anything in the scan.`;
+    h += `<div class="verdict"><div class="head">${esc(msg)}</div></div><div class="blk"><h4>Try</h4><div class="chips">${host.ask.examples.slice(0, 6).map(x => `<button class="chip q" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div></div></div>`;
+    return h;
+  }
+  const stampCls = t.verdict === 'no' ? 'no' : t.verdict === 'partly' ? 'partly' : '';
+  h += `<div class="verdict">${t.verdict ? badge(t.verdict, VERDICT[t.verdict]) : ''}<div class="head">${esc(t.head)}</div></div>`;
+  if (it.kind === 'Can' && ans.rights?.length) {
+    const sel = t.v?.right;
+    h += `<div class="rights" role="group" aria-label="Rights">${ans.rights.map(r => `<button class="${r.allowed ? 'y' : 'n'}" data-r="${esc(r.right)}" aria-pressed="${r.right === sel}"><b>${r.allowed ? ICON.check : ICON.x}</b>${esc(r.right.replace('ChangePermissions', 'Change permissions').replace('TakeOwnership', 'Take ownership'))}</button>`).join('')}</div>
+      <div class="chainwrap">${chainHtml(t.v)}</div>`;
+  }
+  for (const b of ans.blocks || []) h += blockHtml(b);
+  const fids = (ans.findingIds || []).filter(id => !(it.kind === 'Findings'));
+  if (fids.length && it.kind !== 'Finding') h += `<div class="blk"><h4>Related findings</h4><div class="related">${fids.slice(0, 6).map(id => { const f = finding(id); return f ? `<button data-f="${esc(id)}"><span>${rate(f)} <span class="m note">${esc(id)}</span></span><span>${esc(f.title)}</span>${stat(f)}</button>` : ''; }).join('')}</div></div>`;
+  if (ans.followUps?.length) h += `<div class="blk"><h4>Ask next</h4><div class="chips">${ans.followUps.map(x => `<button class="chip q" data-q="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`;
+  h += `<div class="foot2"><span>Engine answer: ${ans.milliseconds < 1 ? 'under 1' : esc(ans.milliseconds)} ms at export · parsed here in ${t.parseMs.toFixed(1)} ms</span><span>${esc(it.key)}</span></div></div>`;
+  return h;
+}
+
+function chainHtml(v) {
+  if (!v) return '';
+  return `<div class="chain">${v.chain.map((s, i, a) => `<div class="step ${i === a.length - 1 ? 'last ' + (v.allowed ? 'y' : 'n') : ''}"><span>${esc(s)}</span></div>`).join('')}</div><div class="reason">${esc(v.reason)}${v.decidingPath ? ` <span class="note">(decided at <code>${esc(v.decidingPath)}</code>)</span>` : ''}</div>`;
+}
+
+function blockHtml(b) {
+  let h = `<div class="blk"><h4>${esc(b.title)}</h4>`;
+  if (b.rows?.length) {
+    if (b.columns.every(c => !c)) h += `<dl class="kv">${b.rows.map(r => `<dt>${esc(r[0])}</dt><dd>${esc(r.slice(1).join(' '))}</dd>`).join('')}</dl>`;
+    else if (b.title === 'Findings') h += `<div class="scroll"><table class="stack"><thead><tr>${b.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${b.rows.map(r => { const f = finding(r[0]); return `<tr class="click" data-f="${esc(r[0])}"><td class="m nw" data-l="ID">${esc(r[0])}</td><td class="nw" data-l="Rating">${f ? rate(f) : esc(r[1])}</td><td data-l="Status">${f ? stat(f) : esc(r[2])}</td><td data-l="Finding">${esc(r[3])}</td></tr>`; }).join('')}</tbody></table></div>`;
+    else if (/^Access to|^Who can get in/.test(b.title)) h += `<div class="who">${b.rows.map(r => { const crowd = /^everyone else|^accounts:/.test(r[0]); const root = /^root$|^toor$|^SSH key|Administrator|SYSTEM/.test(r[0]); const ic = /^SSH key/.test(r[0]) ? ICON.key : crowd || /group|Users|Admins|Authenticated|Everyone|BUILTIN/i.test(r[0] + r[2]) ? ICON.users : ICON.user; return `<div><span class="av">${ic}</span><b>${esc(r[0])}</b><span class="pill">${esc(r[1] || '—')}</span><small>${esc(r[2])}</small></div>`; }).join('')}</div>`;
+    else h += table(b.columns, b.rows, { stack: true, mono: b.columns.map((c, i) => /Path|Before|After|Permissions|Owner/.test(c) ? i : -1) });
+  }
+  if (b.note) h += `<p class="note" style="margin:8px 0 0">${esc(b.note)}</p>`;
+  if (b.command) h += codeBlock(b.command);
+  return h + '</div>';
+}
+
+function bindAnswer(el, t) {
+  el.querySelectorAll('[data-q]').forEach(b => b.addEventListener('click', () => ask(b.dataset.q)));
+  el.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => go('findings/' + b.dataset.f)));
+  el.querySelectorAll('.rights button').forEach(b => b.addEventListener('click', () => {
+    const r = t.ans.rights.find(x => x.right === b.dataset.r);
+    el.querySelectorAll('.rights button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    el.querySelector('.chainwrap').innerHTML = chainHtml(r);
+  }));
+  bindCopy(el);
+}
+
+// ───────────── completion (Tab) ─────────────
+const KEYWORDS = ['findings', 'critical', 'verified', 'hidden', 'setuid', 'changed', 'root', 'access', 'write', 'read', 'delete', 'anyone', 'network'];
+function completion(val) {
+  const m = /(^|\s)([^\s]{2,})$/.exec(val); if (!m) return '';
+  const pre = m[2].toLowerCase();
+  if (pre.startsWith('/') || /^[a-z]:\\/i.test(pre)) {
+    const o = H.ask.objects.map(x => x.path).filter(p => p.toLowerCase().startsWith(pre) && p.length > pre.length).sort((a, b) => a.length - b.length)[0];
+    return o ? o.slice(pre.length) : '';
+  }
+  const names = [
+    ...H.ask.accounts.filter(a => a.ordinary).map(a => a.name.replace(/^.*\\/, '')),
+    ...H.ask.objects.filter(o => o.tagged || o.dir).sort((a, b) => (b.tagged - a.tagged) || a.depth - b.depth).map(o => o.path.split(/[\\/]/).pop()),
+    ...H.ask.accounts.map(a => a.name.replace(/^.*\\/, '')), ...KEYWORDS];
+  const hit = names.find(n => n && n.toLowerCase().startsWith(pre) && n.length > pre.length);
+  return hit ? hit.slice(pre.length) : '';
+}
+function wireGhost(input, ghost) {
+  const upd = () => { const s = completion(input.value); ghost.innerHTML = s ? `<span class="h">${esc(input.value)}</span>${esc(s)}` : ''; input.dataset.sfx = s; };
+  input.addEventListener('input', upd);
+  input.addEventListener('keydown', e => { if (e.key === 'Tab' && input.dataset.sfx) { e.preventDefault(); input.value += input.dataset.sfx + ' '; input.dispatchEvent(new Event('input')); } });
+}
+
+// ───────────── palette ─────────────
+let palItems = [], palSel = 0;
+function initPalette() {
+  const pin = $('#pin');
+  wireGhost(pin, $('#pghost'));
+  pin.addEventListener('input', () => { palSel = 0; renderPal(); });
+  pin.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); palSel = Math.min(palItems.length - 1, palSel + 1); markSel(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); palSel = Math.max(0, palSel - 1); markSel(); }
+    else if (e.key === 'Enter') { e.preventDefault(); palItems[palSel]?.run(); }
+    else if (e.key === 'Escape') closePal();
+  });
+  $('#scrim').addEventListener('mousedown', e => { if (e.target.id === 'scrim') closePal(); });
+  $('#keys').addEventListener('mousedown', e => { if (e.target.id === 'keys') closeSheet(); });
+}
+function openPal(prefill = '') { const s = $('#scrim'); s.classList.add('on'); s.setAttribute('aria-hidden', 'false'); const pin = $('#pin'); pin.value = prefill; pin.dispatchEvent(new Event('input')); pin.focus(); }
+function closePal() { const s = $('#scrim'); s.classList.remove('on'); s.setAttribute('aria-hidden', 'true'); }
+function openSheet() { const s = $('#keys'); s.classList.add('on'); s.setAttribute('aria-hidden', 'false'); }
+function closeSheet() { const s = $('#keys'); s.classList.remove('on'); s.setAttribute('aria-hidden', 'true'); }
+
+function renderPal() {
+  const q = $('#pin').value.trim();
+  const ql = q.toLowerCase();
+  palItems = [];
+  const prev = $('#pprev');
+  if (q.length >= 2) {
+    const r = resolveAnswer(q);
+    if (r.it.kind !== 'Help' && r.ans) {
+      prev.innerHTML = `<div class="u">Understood: ${esc(r.understood)}${r.it.corrections.length ? ' · ' + esc(r.it.corrections.join('; ')) : ''}</div><div class="h">${r.verdict ? badge(r.verdict, VERDICT[r.verdict]) : ''}<span>${esc(r.head)}</span></div>`;
+      palItems.push({ grp: 'Ask', label: `Ask: ${q}`, k: 'Enter', run: () => ask(q) });
+    } else {
+      palItems.push({ grp: 'Ask', label: `Ask: ${q}`, k: 'Enter', run: () => ask(q) });
+      const sfx = $('#pin').dataset.sfx;
+      if (sfx) { const w = (q.split(/\s+/).pop() || '') + sfx; prev.innerHTML = `<div class="u">Keep typing, or press <kbd>Tab</kbd> to complete “${esc(w)}”.</div>`; }
+      else prev.innerHTML = `<div class="u">${esc(r.it.miss || (r.it.kind !== 'Help' ? 'Understood, but this demo has no answer for it.' : 'Keep typing: a question about an account, a folder, findings or changes.'))}</div>`;
+    }
+  } else {
+    prev.innerHTML = `<div class="u">Try: ${H.ask.examples.slice(0, 3).map(esc).join(' · ')}</div>`;
+  }
+  const words = ql.split(/\s+/).filter(Boolean);
+  const match = s => words.every(w => s.toLowerCase().includes(w));
+  if (!q) {
+    store.get('recent', []).slice(0, 4).forEach(x => palItems.push({ grp: 'Recent', label: x, k: '', run: () => ask(x) }));
+    H.ask.examples.slice(0, 5).forEach(x => palItems.push({ grp: 'Suggested', label: x, k: '', run: () => ask(x) }));
+  }
+  Object.entries(VIEWS).filter(([k, [t]]) => !q || match(t + ' ' + k)).slice(0, q ? 3 : 0).forEach(([k, [t]]) => palItems.push({ grp: 'Go to', label: t, k: '#' + k, run: () => { closePal(); go(k); } }));
+  if (q) {
+    D.findings.filter(f => match(`${f.id} ${f.title} ${f.ruleId} ${f.rating || ''} ${hostName(f.hostId)}`)).slice(0, 5)
+      .forEach(f => palItems.push({ grp: 'Findings', label: `${f.id} · ${f.title}`, k: f.rating || 'Review', run: () => { closePal(); go('findings/' + f.id); } }));
+    const lw = words[words.length - 1] || '';
+    H.ask.objects.filter(o => match(o.path) || (lw.length >= 2 && o.path.split(/[\\/]/).pop().toLowerCase().startsWith(lw))).sort((a, b) => (b.tagged - a.tagged) || a.depth - b.depth).slice(0, 4)
+      .forEach(o => palItems.push({ grp: 'Paths', label: o.path, k: o.tagged ? 'classified' : o.dir ? 'folder' : 'file', run: () => { closePal(); S.node = o.path; go('explorer'); } }));
+    D.hosts.forEach((h, i) => { if (i !== S.host && match('switch host ' + h.name)) palItems.push({ grp: 'Host', label: `Switch to ${h.name}`, k: h.platform, run: () => { closePal(); setHost(i); route(); } }); });
+    if (match('dark light theme toggle')) palItems.push({ grp: 'Settings', label: 'Toggle dark mode', k: '', run: () => { closePal(); toggleTheme(); } });
+  }
+  let last = null;
+  $('#pres').innerHTML = palItems.map((it, i) => { const g = it.grp !== last ? `<div class="grp">${esc(it.grp)}</div>` : ''; last = it.grp; return `${g}<button role="option" data-i="${i}" aria-selected="${i === palSel}"><span class="t">${esc(it.label)}</span><span class="k">${esc(it.k)}</span></button>`; }).join('') || '<div class="empty">Nothing matches.</div>';
+  $('#pres').querySelectorAll('button').forEach(b => { b.addEventListener('click', () => palItems[+b.dataset.i].run()); b.addEventListener('mousemove', () => { if (palSel !== +b.dataset.i) { palSel = +b.dataset.i; markSel(); } }); });
+}
+function markSel() { $('#pres').querySelectorAll('button').forEach(b => { const on = +b.dataset.i === palSel; b.setAttribute('aria-selected', on); if (on) b.scrollIntoView({ block: 'nearest' }); }); }
+
+// ───────────── keyboard ─────────────
+function initKeys() {
+  let g = false, gt;
+  document.addEventListener('keydown', e => {
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+    if ((e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $('#scrim').classList.contains('on') ? closePal() : openPal(); return; }
+    if (e.key === 'Escape') { closePal(); closeSheet(); return; }
+    if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === '/') { e.preventDefault(); openPal(); return; }
+    if (e.key === '?') { openSheet(); return; }
+    if (e.key === 'h') { setHost((S.host + 1) % D.hosts.length); route(); toast(`Now showing ${H.name}`); return; }
+    if (g) { g = false; const m = { d: 'dashboard', a: 'ask', f: 'findings', x: 'explorer', s: 'discovery', t: 'timeline', e: 'evidence', c: 'access' }[e.key]; if (m) go(m); return; }
+    if (e.key === 'g') { g = true; clearTimeout(gt); gt = setTimeout(() => g = false, 900); return; }
+    if ((e.key === 'j' || e.key === 'k') && parseHash().view === 'findings') {
+      const list = filterFindings(); const i = list.findIndex(f => f.id === S.fSel);
+      const n = list[Math.max(0, Math.min(list.length - 1, i + (e.key === 'j' ? 1 : -1)))]; if (n) { S.fSel = n.id; renderFindings(); document.querySelector('tr.sel')?.scrollIntoView({ block: 'nearest' }); }
+    }
+  });
+}
+
+// ───────────── findings ─────────────
+function filterFindings() {
+  const q = S.fQuery.toLowerCase().split(/\s+/).filter(Boolean);
+  return D.findings.filter(f => S.fFilter === 'open' ? isActive(f) : S.fFilter === 'verified' ? !isOpen(f) : S.fFilter === 'failed' ? f.status === 'VerificationFailed' : S.fFilter === 'accepted' ? f.status === 'RiskAccepted' : S.fFilter === 'host' ? f.hostId === H.id : true)
+    .filter(f => !S.fCell || (f.impact === S.fCell[0] && f.likelihood === S.fCell[1]))
+    .filter(f => q.every(w => `${f.id} ${f.title} ${f.ruleId} ${f.ruleName} ${f.rating || ''} ${f.targetKey} ${hostName(f.hostId)}`.toLowerCase().includes(w)))
+    .sort(sorter());
+}
+const SORTS = { id: f => f.id, score: f => f.score || 0, title: f => f.title.toLowerCase(), status: f => statusText(f.status), host: f => hostName(f.hostId) };
+function sorter() {
+  const { k, d } = S.fSort, key = SORTS[k];
+  return (a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * d || (b.score || 0) - (a.score || 0) || a.id.localeCompare(b.id); };
+}
+const th = (k, label, cls = '') => { const on = S.fSort.k === k; return `<th class="sort ${cls}" data-sort="${k}" ${on ? `aria-sort="${S.fSort.d < 0 ? 'descending' : 'ascending'}"` : ''}>${label}<span class="ar">${on ? (S.fSort.d < 0 ? ICON.down : ICON.up) : ICON.sort}</span></th>`; };
+function findings(v) {
+  const cnt = k => D.findings.filter(f => k === 'open' ? isActive(f) : k === 'verified' ? !isOpen(f) : k === 'failed' ? f.status === 'VerificationFailed' : k === 'accepted' ? f.status === 'RiskAccepted' : k === 'host' ? f.hostId === H.id : true).length;
+  const fl = [['open', 'Open'], ['verified', 'Verified'], ['failed', 'Refused'], ['accepted', 'Accepted'], ['host', 'This host'], ['all', 'All']];
+  v.innerHTML = `<div class="toolbar"><input class="field" id="fq" type="search" placeholder="Filter: board, R05, critical…" value="${esc(S.fQuery)}" aria-label="Filter findings" style="min-width:min(280px,100%)">
+    <div class="seg" role="group" aria-label="Status">${fl.map(([k, l]) => `<button data-k="${k}" aria-pressed="${S.fFilter === k}">${l}<span class="c">${cnt(k)}</span></button>`).join('')}</div>
+    <span id="fcell"></span></div>
+    <div class="grid2"><div id="flist"></div><div class="card pad detail" id="fdetail"></div></div>`;
+  $('#fq').addEventListener('input', e => { S.fQuery = e.target.value; renderFindings(); });
+  v.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { S.fFilter = b.dataset.k; v.querySelectorAll('[data-k]').forEach(x => x.setAttribute('aria-pressed', x === b)); renderFindings(); }));
+  renderFindings();
+}
+function renderFindings() {
+  const list = filterFindings();
+  $('#fcell').innerHTML = S.fCell ? `<button class="chip" id="clrcell" style="display:inline-flex;gap:6px;align-items:center">Impact ${S.fCell[0]} × likelihood ${S.fCell[1]}${ICON.x}</button>` : '';
+  $('#clrcell')?.addEventListener('click', () => { S.fCell = null; renderFindings(); });
+  if (!list.some(f => f.id === S.fSel)) S.fSel = list[0]?.id || null;
+  $('#flist').innerHTML = list.length ? `<div class="scroll sticky"><table class="stack"><thead><tr>${th('id', 'ID')}${th('score', 'Rating')}${th('title', 'Finding')}${th('host', 'Host')}${th('status', 'Status')}</tr></thead><tbody>${list.map(f =>
+    `<tr class="click ${f.id === S.fSel ? 'sel' : ''}" data-id="${esc(f.id)}"><td class="idc" data-l="ID">${esc(f.id)}</td><td class="nw" data-l="Rating">${rate(f)}</td><td data-l="Finding">${esc(f.title)}<div class="note">${esc(f.ruleId)} ${esc(f.ruleName)}</div></td><td class="nw" data-l="Host">${esc(hostName(f.hostId))}</td><td data-l="Status">${stat(f)}</td></tr>`).join('')}</tbody></table></div><p class="note">${list.length} of ${D.findings.length} findings</p>`
+    : '<div class="empty">No findings match. <button class="btn" id="fclear">Clear filters</button></div>';
+  $('#flist').querySelectorAll('th[data-sort]').forEach(h => h.addEventListener('click', () => { const k = h.dataset.sort; S.fSort = { k, d: S.fSort.k === k ? -S.fSort.d : (k === 'score' ? -1 : 1) }; renderFindings(); }));
+  $('#fclear')?.addEventListener('click', () => { S.fQuery = ''; S.fCell = null; S.fFilter = 'all'; route(); });
+  $('#flist').querySelectorAll('tr[data-id]').forEach(r => r.addEventListener('click', () => { S.fSel = r.dataset.id; history.replaceState(null, '', '#findings/' + S.fSel); renderFindings(); }));
+  const f = finding(S.fSel);
+  $('#fdetail').innerHTML = f ? detail(f) : '<div class="empty">Select a finding.</div>';
+  bindCopy($('#fdetail'));
+  $('#fdetail').querySelectorAll('[data-q]').forEach(b => b.addEventListener('click', () => ask(b.dataset.q)));
+}
+function detail(f) {
+  const ver = ['Verified', 'Closed'].includes(f.status);
+  const ev = Object.entries(f.evidence || {});
+  let mini = '';
+  if (f.impact) { mini = '<div class="mini">'; for (let l = 5; l >= 1; l--) for (let i = 1; i <= 5; i++) mini += `<i class="${band(i * l)} ${i === f.impact && l === f.likelihood ? 'me c-' + band(i * l) : ''}"></i>`; mini += '</div>'; }
+  const qs = [`why is ${f.id} ${(f.rating || 'open').toLowerCase()}`].concat(f.targetType === 'Object' ? [`who can access ${f.targetKey}`, `what changed in ${f.targetKey}`] : []);
+  return `<div class="dhead"><span class="note">${esc(f.id)} · ${esc(f.ruleId)} ${esc(f.ruleName)} · ${esc(hostName(f.hostId))}</span>${stat(f)}</div>
+    <h3>${esc(f.title)}</h3>
+    ${f.impact ? `<div class="score">${mini}<div>${rate(f)}<div class="note" style="margin-top:5px">impact ${esc(f.impact)} (${esc(f.classification)}) × likelihood ${esc(f.likelihood)} = <b>${esc(f.score)}</b>${f.affected > 1 ? ` · ${fmt(f.affected)} objects affected` : ''}</div></div></div>` : ''}
+    <dl class="kv"><dt>Target</dt><dd>${esc(f.targetKey)}</dd>${ev.map(([k, val]) => `<dt>${esc(k)}</dt><dd>${esc(val)}</dd>`).join('')}
+      ${f.controls ? `<dt>Controls</dt><dd>${esc(f.controls)}</dd>` : ''}${f.owner ? `<dt>Owner · due</dt><dd>${esc(f.owner)} · ${esc(f.dueDate)}</dd>` : ''}
+      ${f.acceptance ? `<dt>Accepted by</dt><dd>${esc(f.acceptance.approver)} until ${esc(f.acceptance.expires)}: ${esc(f.acceptance.justification)}</dd>` : ''}</dl>
+    ${f.rationale ? `<div class="blk"><h4>Why it matters</h4><div>${esc(f.rationale)}</div></div>` : ''}
+    ${f.recommendation ? `<div class="blk"><h4>Recommendation</h4><div>${esc(f.recommendation)}</div></div>` : ''}
+    ${f.remediation ? codeBlock(f.remediation) + '<div class="note">Printed for you to run. VERA never runs it; the next scan proves it.</div>' : ''}
+    <div class="blk"><h4>Ask about it</h4><div class="chips">${qs.map(q => `<button class="chip q" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>
+    <div class="blk"><h4>History</h4><div class="hist">${(f.history || []).map(e => `<div class="${e.to === 'Verified' ? 'v' : e.to === 'VerificationFailed' ? 'f' : ''}"><time>${esc(dt(e.time))} · ${esc(e.actor)}</time>${e.from ? esc(statusText(e.from)) + ' → ' : ''}<b>${esc(statusText(e.to))}</b><div class="note">${esc(e.note)}</div></div>`).join('')}</div></div>`;
+}
+
+// ───────────── access ─────────────
+function access(v) {
+  const accts = [...new Set(H.access.map(a => a.account))];
+  const paths = [...new Set(H.access.map(a => a.path))];
+  S.acct = accts.includes(S.acct) ? S.acct : accts[0];
+  S.path = paths.includes(S.path) ? S.path : paths[0];
+  const mode = H.platform === 'Windows' && S.net ? 'Network' : 'Local';
+  const r = H.access.find(a => a.account === S.acct && a.path === S.path && a.mode === mode);
+  const who = H.ask.answers[`who|${S.path}|${H.platform === 'Windows' && S.net ? 'net' : 'local'}`];
+  v.innerHTML = `<div class="toolbar">
+      <label class="note" for="acct">Account</label><select class="field" id="acct">${accts.map(a => `<option ${a === S.acct ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
+      <label class="note" for="path">Path</label><select class="field" id="path">${paths.map(p => `<option ${p === S.path ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+      ${H.platform === 'Windows' ? `<div class="seg" role="group" aria-label="Mode"><button id="m-local" aria-pressed="${!S.net}">Local</button><button id="m-net" aria-pressed="${S.net}">Over the share</button></div>` : ''}
+      <button class="btn" id="askit">Ask this as a question</button></div>
+    <div class="grid2">
+      <div class="card pad"><div class="lbl">${esc(S.acct)} on ${esc(S.path)}${S.net ? ', over the network' : ''}</div>
+        ${r ? `<div class="rights">${r.rights.map(x => `<button class="${x.allowed ? 'y' : 'n'}" data-r="${esc(x.right)}" aria-pressed="${x.right === 'Read'}"><b>${x.allowed ? ICON.check : ICON.x}</b>${esc(x.right.replace('ChangePermissions', 'Change permissions').replace('TakeOwnership', 'Take ownership'))}</button>`).join('')}</div>
+          <div class="chainwrap">${chainHtml(r.rights.find(x => x.right === 'Read') || r.rights[0])}</div>
+          ${r.notes.length ? `<div class="blk"><h4>Notes</h4>${r.notes.map(n => `<p class="note" style="margin:4px 0">${esc(n)}</p>`).join('')}</div>` : ''}` : '<p class="note">Not computed.</p>'}
+      </div>
+      <div class="card pad"><h3 class="sub">Who can get into ${esc(S.path)}</h3>${who ? `<p class="note" style="margin-top:-4px">${esc(who.headline)}</p>${(who.blocks || []).map(blockHtml).join('')}` : '<p class="note">Not exported for this path.</p>'}</div>
+    </div>`;
+  $('#acct').addEventListener('change', e => { S.acct = e.target.value; access(v); });
+  $('#path').addEventListener('change', e => { S.path = e.target.value; access(v); });
+  v.querySelector('#m-local')?.addEventListener('click', () => { S.net = false; access(v); });
+  v.querySelector('#m-net')?.addEventListener('click', () => { S.net = true; access(v); });
+  $('#askit').addEventListener('click', () => ask(`can ${S.acct.replace(/^.*\\/, '')} access ${S.path}${S.net ? ' over the network' : ''}`));
+  v.querySelectorAll('.rights button').forEach(b => b.addEventListener('click', () => { v.querySelectorAll('.rights button').forEach(x => x.setAttribute('aria-pressed', x === b)); v.querySelector('.chainwrap').innerHTML = chainHtml(r.rights.find(x => x.right === b.dataset.r)); }));
+}
+
+// ───────────── explorer ─────────────
+function explorer(v) {
+  const sep = H.platform === 'Windows' ? '\\' : '/';
+  const byParent = {}; H.tree.forEach(n => { (byParent[n.parent ?? ''] = byParent[n.parent ?? ''] || []).push(n); });
+  const roots = H.tree.filter(n => !H.tree.some(m => m.path === n.parent));
+  if (!S.node || !H.tree.some(n => n.path === S.node)) S.node = (H.tree.find(n => /payroll$/i.test(n.path)) || H.tree[0]).path;
+  const tq = S.treeQ.toLowerCase();
+  const matches = tq ? new Set(H.tree.filter(n => n.path.toLowerCase().includes(tq)).map(n => n.path)) : null;
+  const openSet = new Set(); const addUp = p => { while (p) { openSet.add(p); p = H.tree.find(x => x.path === p)?.parent; } };
+  addUp(S.node); if (matches) matches.forEach(addUp);
+  const isTeam = n => /team-\d{3}$/.test(n.path);
+  const line = (n, depth) => {
+    if (matches && !openSet.has(n.path) && !matches.has(n.path)) return '';
+    const kids = (byParent[n.path] || []).sort((a, b) => a.path.localeCompare(b.path));
+    const shown = kids.filter(k => !isTeam(k) || /team-00[1-3]$/.test(k.path)); const more = kids.length - shown.length;
+    const name = n.parent == null || n.path === '/' || /^[A-Z]:\\$/.test(n.path) ? n.path : n.path.split(sep).pop();
+    const expanded = openSet.has(n.path) || depth < 1;
+    return `<button aria-pressed="${n.path === S.node}" data-p="${esc(n.path)}" class="${n.hidden ? 'hid' : ''}" style="padding-left:${depth * 15 + 8}px"><span class="fd">${n.type === 'directory' ? (expanded && kids.length ? '▾' : '▸') : ''}</span>${esc(name)}${n.tagged ? `<span class="tag ${esc(n.classification)}">${esc(n.classification)}</span>` : ''}${n.exec ? '<span class="tag">exec</span>' : ''}</button>`
+      + (expanded ? shown.map(k => line(k, depth + 1)).join('') + (more > 0 && !matches ? `<div class="note" style="padding-left:${(depth + 1) * 15 + 26}px">… ${more} more inheriting folders</div>` : '') : '');
+  };
+  const n = H.tree.find(x => x.path === S.node);
+  v.innerHTML = `<div class="grid2" style="grid-template-columns:minmax(0,.85fr) minmax(0,1.3fr)">
+    <div class="card"><div style="padding:10px 10px 0"><input class="field" id="tq" type="search" placeholder="Find in the lab tree" value="${esc(S.treeQ)}" style="width:100%" aria-label="Find in tree"></div><div class="tree" id="tree">${roots.map(r => line(r, 0)).join('')}</div></div>
+    <div class="card pad detail">
+      <div class="dhead"><div class="m" style="font-size:15px;overflow-wrap:anywhere">${esc(n.path)}</div><button class="btn" id="whoask">Who can get in?</button></div>
+      <dl class="kv" style="margin-top:14px"><dt>Owner</dt><dd>${esc(n.owner)}${n.group ? ' : ' + esc(n.group) : ''}</dd>
+        ${n.mode ? `<dt>Mode</dt><dd>${esc(n.mode)}</dd>` : `<dt>Inheritance</dt><dd>${n.protected ? 'disabled (protected)' : 'inherits from parent'}</dd>`}
+        <dt>Classification</dt><dd>${esc(n.classification)}${n.tagged ? ' (tagged here)' : ' (inherited)'}</dd>
+        ${n.exec ? `<dt>Executable</dt><dd>${esc(n.exec)}</dd>` : ''}${n.caps ? `<dt>Capabilities</dt><dd>${esc(n.caps)}</dd>` : ''}${n.attrs ? `<dt>Attributes</dt><dd>${esc(n.attrs)}</dd>` : ''}
+        ${H.platform === 'Windows' ? `<dt>Audited</dt><dd>${n.sacl ? 'SACL present' : 'no SACL'}</dd>` : ''}<dt>Modified</dt><dd>${esc(dt(n.modified))} UTC</dd></dl>
+      <div class="blk"><h4>${H.platform === 'Windows' ? 'Access control entries' : 'ACL (getfacl view)'}</h4>
+      <div class="scroll"><table><thead><tr><th>${H.platform === 'Windows' ? 'Principal' : 'Entry'}</th><th>${H.platform === 'Windows' ? 'Rights' : 'Kind'}</th>${H.platform === 'Windows' ? '<th>Flags</th><th>Source</th>' : ''}</tr></thead><tbody>
+        ${n.entries.map(e => `<tr><td class="m">${esc(e.kind === 'Deny' ? 'Deny ' : '')}${esc(e.who)}</td><td>${esc(H.platform === 'Windows' ? e.rights : e.kind)}</td>${H.platform === 'Windows' ? `<td class="m">${esc(e.flags)}</td><td>${e.inherited ? 'inherited' : '<b>explicit</b>'}</td>` : ''}</tr>`).join('')}
+        ${n.defaults.map(e => `<tr><td class="m">default:${esc(e)}</td><td>Default (new children)</td></tr>`).join('')}</tbody></table></div></div>
+      ${n.streams?.length ? `<div class="blk"><h4>Alternate data streams</h4>${n.streams.map(s => `<div class="m">${esc(s.name)} · ${fmt(s.size)} bytes${s.exec !== 'None' ? ' · ' + esc(s.exec) + ' executable' : ''}</div>`).join('')}</div>` : ''}
+      ${H.platform === 'Windows' && n.raw ? `<div class="blk"><h4>SDDL</h4>${codeBlock(n.raw)}</div>` : ''}
+    </div></div>`;
+  $('#tree').addEventListener('click', e => { const b = e.target.closest('button[data-p]'); if (b) { S.node = b.dataset.p; explorer(v); } });
+  const tqi = $('#tq'); tqi.addEventListener('input', e => { S.treeQ = e.target.value; const pos = tqi.selectionStart; explorer(v); const i = $('#tq'); i.focus(); i.setSelectionRange(pos, pos); });
+  $('#whoask').addEventListener('click', () => ask(`who can access ${n.path}`));
+  bindCopy(v);
+}
+
+// ───────────── discovery ─────────────
+function discovery(v) {
+  const qs = H.discovery;
+  if (!S.q || !qs.some(q => q.id === S.q)) S.q = (qs.find(q => q.id === 'exec-in-writable') || qs[0]).id;
+  const q = qs.find(x => x.id === S.q);
+  v.innerHTML = `<div class="grid2" style="grid-template-columns:minmax(0,.75fr) minmax(0,1.6fr)">
+    <div class="qlist">${qs.map(x => `<button aria-pressed="${x.id === S.q}" data-q2="${esc(x.id)}"><b>${esc(x.name)}</b><small>${esc(x.finds)}</small><span class="ct"><b>${x.count}</b> found${x.new != null ? ` · ${x.new} new since pass 1` : ''}</span></button>`).join('')}</div>
+    <div class="card pad"><h3 class="sub">${esc(q.name)}</h3><p style="margin:-4px 0 8px">${esc(q.why)}</p>
+      <div class="lbl">The shell command this replaces</div>${codeBlock(q.command)}
+      <p class="note">${fmt(q.count)} result${q.count === 1 ? '' : 's'} from ${fmt(q.scanned)} stored objects in ${esc(q.ms)} ms, no disk access. The test suite checks the shell command returns the same set.</p>
+      <div class="scroll"><table class="stack"><thead><tr><th>Path</th><th>Owner</th><th>Permissions</th><th>Note</th></tr></thead><tbody>
+      ${q.rows.map(r => `<tr><td class="m" data-l="Path">${esc(r.path)}</td><td class="m" data-l="Owner">${esc(r.owner)}</td><td class="m nw" data-l="Permissions">${esc(r.permissions)}</td><td class="note" data-l="Note" style="min-width:11em">${esc(r.note)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Nothing on this host.</td></tr>'}
+      </tbody></table></div>${q.count > q.rows.length ? `<p class="note">Showing ${q.rows.length} of ${fmt(q.count)}.</p>` : ''}</div></div>`;
+  v.querySelectorAll('[data-q2]').forEach(b => b.addEventListener('click', () => { S.q = b.dataset.q2; discovery(v); }));
+  bindCopy(v);
+}
+
+// ───────────── timeline ─────────────
+function timeline(v) {
+  const label = s => ({ all: 'All', Auditd: 'auditd', SnapshotDiff: 'Scan comparison', Timestamp: 'File times', WindowsSecurityLog: 'Security log' })[s] || s;
+  const srcs = ['all', ...new Set(H.timeline.map(e => e.source))];
+  const list = H.timeline.filter(e => (S.tSrc === 'all' || e.source === S.tSrc) && (!S.tPath || (e.path || '').toLowerCase().includes(S.tPath.toLowerCase()))).slice().reverse();
+  let lastDay = null;
+  v.innerHTML = `<div class="toolbar"><div class="seg" role="group" aria-label="Source">${srcs.map(s => `<button data-s="${esc(s)}" aria-pressed="${s === S.tSrc}">${esc(label(s))}<span class="c">${s === 'all' ? H.timeline.length : H.timeline.filter(e => e.source === s).length}</span></button>`).join('')}</div>
+      <input class="field" id="tpath" type="search" placeholder="Filter by path, e.g. hr" value="${esc(S.tPath)}" aria-label="Filter by path"></div>
+    <div class="grid2"><div class="card pad"><div class="tl">${list.map(e => { const day = String(e.time).slice(0, 10); const d = day !== lastDay ? `<div class="day">${esc(day)}</div>` : ''; lastDay = day;
+        return `${d}<div class="ev ${esc(e.source)}"><time>${esc(String(e.time).slice(11, 19))}</time><span class="d"></span><div><b>${esc(e.eventType)}</b><span class="src">${esc(label(e.source))} · ${esc(e.confidence)}</span>${e.account ? ` <span class="pill">${esc(e.account)}</span>` : ''}<div class="m" style="overflow-wrap:anywhere">${esc(e.path || '')}</div><div class="note">${esc(e.detail)}</div></div></div>`; }).join('') || '<div class="empty">No events match.</div>'}</div>
+      <p class="note">${H.fixture ? 'Windows events are part of the fixture (synthetic), parsed by the real event-XML parser.' : 'auditd events were recorded live on the lab VM during the run. Lab-building activity before the first scan is left out.'}</p></div>
+      <div class="card pad detail"><h3 class="sub">Audit readiness</h3>
+        <div class="chk">${H.readiness.map(r => `<div><b class="okx ${r.ok ? 'y' : 'n'}">${r.ok ? ICON.check : ICON.x}</b><span>${esc(r.check)}<div class="note">${esc(r.detail)}</div></span></div>`).join('')}</div>
+        <p class="note">VERA cannot show activity the system never recorded. ${H.platform === 'Linux' ? 'Here journald is volatile, so sudo and logins come only from auditd.' : 'The Security log was 20 MB with File System auditing off until pass 2.'}</p></div></div>`;
+  v.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => { S.tSrc = b.dataset.s; timeline(v); }));
+  const ti = $('#tpath'); ti.addEventListener('input', e => { S.tPath = e.target.value; const pos = ti.selectionStart; timeline(v); const i = $('#tpath'); i.focus(); i.setSelectionRange(pos, pos); });
+}
+
+// ───────────── evidence, terminal, tests ─────────────
+function evidence(v) {
+  const files = (D.t_report.match(/^\s+reports\/.*$/gm) || []).map(s => s.trim());
+  const reviews = D.reviews.filter(r => r.hostId === H.id);
+  v.innerHTML = `<div class="grid2"><div class="card pad"><div class="dhead"><h3 class="sub" style="margin:0">The sealed evidence pack</h3>${badge('yes', 'Pack intact, signature valid')}</div>
+      <p>Reports, CSV and JSON, both scan bundles and a manifest, sealed with <code>SHA256SUMS</code> and an ECDSA P-256 signature. Anyone with the public key can check nothing changed since.</p>
+      <pre class="term">${esc(D.t_report)}\n${esc(D.t_verify)}</pre>
+      <div class="blk"><h4>Reports in the pack</h4>${files.map(f => `<div class="m">${esc(f)}</div>`).join('')}</div></div>
+    <div class="card pad"><h3 class="sub">Access review record · ${esc(H.name)}</h3>
+      <div class="scroll"><table class="stack"><thead><tr><th>Folder</th><th>Principal</th><th>Decision</th><th>Reviewer</th></tr></thead><tbody>
+      ${reviews.map(r => `<tr><td class="m" data-l="Folder">${esc(r.path)}</td><td data-l="Principal">${esc(r.principal)}</td><td data-l="Decision">${r.decision === 'Remove' ? '<b class="c-Critical">Remove</b>' : esc(r.decision)}</td><td data-l="Reviewer">${esc(r.reviewer)}<div class="note">${esc(r.comment)}</div></td></tr>`).join('')}
+      </tbody></table></div><p class="note">A Remove decision raises a finding, verified when a later scan shows the access is gone.</p></div></div>`;
+}
+function terminal(v) {
+  const keys = Object.keys(D).filter(k => k.startsWith('t_') && k !== 't_tests');
+  v.innerHTML = `<div class="toolbar"><label class="note" for="tsel">Transcript</label><select class="field" id="tsel">${keys.map(k => `<option value="${esc(k)}" ${k === S.term ? 'selected' : ''}>${esc(k.slice(2).replace(/-/g, ' '))}</option>`).join('')}</select>
+    <span class="note">Captured from the run with colour codes stripped. Nothing is retyped.</span></div><pre class="term">${esc(D[S.term] || '')}</pre>`;
+  $('#tsel').addEventListener('change', e => { S.term = e.target.value; terminal(v); });
+}
+function tests(v) {
+  const t = D.t_tests;
+  const ck = t.match(/([\d,]+) checks against the kernel, (\d+) disagreements/) || [];
+  const sum = t.match(/(\d+) passed, (\d+) failed, (\d+) skipped in ([\d.]+)s/) || [];
+  v.innerHTML = `<div class="grid2"><div class="card pad"><div class="big c-proof" data-count="${(ck[1] || '0').replace(/,/g, '')}">0</div>
+      <p style="margin:8px 0 0">access checks compared with the Linux kernel itself: <b>${esc(ck[2] || '?')} disagreements</b>. Random trees of modes, owners, ACLs, masks and sticky bits are built on disk, collected, evaluated, and compared with <code>access(2)</code> run as real accounts.</p>
+      <p class="note">The first runs disagreed in 54 cases: when an ACL's mask is empty, Linux skips the ACL and checks the mode bits. VERA now does the same and says so in its reasoning.</p>
+      <div style="display:flex;gap:34px;margin-top:18px;flex-wrap:wrap"><div><div class="big" data-count="${sum[1] || 0}">0</div><span class="note">passed</span></div><div><div class="big">${esc(sum[2] || '?')}</div><span class="note">failed</span></div><div><div class="big">${esc(sum[3] || '?')}</div><span class="note">skipped (Windows Authz, runs on Windows CI)</span></div></div></div>
+    <pre class="term">${esc(t)}</pre></div>`;
+  countUp(v);
+}
+
+load().catch(e => { $('#main').innerHTML = `<div class="empty">Could not load demo-data.json: ${esc(e.message)}</div>`; });
+}
+</script>
+</body>
+</html>

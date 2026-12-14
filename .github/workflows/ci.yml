@@ -1,0 +1,50 @@
+# Runs on every push and pull request. Both jobs must pass before a change can merge into main.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: linux (build, kernel oracle, lab tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: '10.0.x' }
+      - name: code style (.editorconfig)
+        run: |
+          for p in src/*/*.csproj tests/Vera.Tests/Vera.Tests.csproj; do
+            case "$p" in *Vera.App*) continue;; esac   # the desktop app is checked on Windows, after restore
+            dotnet format whitespace "$p" --verify-no-changes
+          done
+      - name: setup wizard demo page is current
+        run: python3 build/make-setup-demo.py && git diff --exit-code demo/site/setup.html
+      - run: sudo apt-get update && sudo apt-get install -y acl libcap2-bin openssh-client
+      # The runner is a throwaway VM, so the lab seed (users, groups, files, sudoers) is safe here.
+      - run: sudo bash lab/linux/seed-lab.sh
+      - run: dotnet build tests/Vera.Tests -c Release
+      - name: tests, including the kernel oracle and the Linux lab (need root)
+        run: sudo -E env "PATH=$PATH" VERA_SETTINGS=none dotnet run --project tests/Vera.Tests -c Release --no-build
+
+  windows:
+    name: windows (build, tests, desktop app)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: '10.0.x' }
+      - run: dotnet build tests/Vera.Tests -c Release
+      - run: dotnet run --project tests/Vera.Tests -c Release --no-build
+      - run: dotnet build src/Vera.App -c Release

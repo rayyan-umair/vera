@@ -1,0 +1,156 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    VERA design tokens: black, grey and one blue. Red and amber appear only as warnings
+    (critical or high risk, a rejected fix, a failed check).
+    Light and dark themes share every token name.
+  -->
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <Color x:Key="Paper">#F5F6F8</Color>
+          <Color x:Key="Sheet">#FFFFFF</Color>
+          <Color x:Key="Rail">#FFFFFF</Color>
+          <Color x:Key="Ink">#111318</Color>
+          <Color x:Key="Ink2">#3F4652</Color>
+          <Color x:Key="Muted">#6B7280</Color>
+          <Color x:Key="Rule">#E3E6EA</Color>
+          <Color x:Key="Rule2">#EFF1F4</Color>
+          <Color x:Key="Proof">#1D4ED8</Color>
+          <Color x:Key="ProofTint">#EEF3FD</Color>
+          <Color x:Key="Critical">#C62828</Color>
+          <Color x:Key="High">#B45309</Color>
+          <Color x:Key="Medium">#3F4652</Color>
+          <Color x:Key="Low">#9CA3AF</Color>
+          <Color x:Key="Code">#10161F</Color>
+          <Color x:Key="Navy">#111318</Color>
+          <Color x:Key="Accent">#1D4ED8</Color>
+          <Color x:Key="AccentTint">#EEF3FD</Color>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <Color x:Key="Paper">#0B0D10</Color>
+          <Color x:Key="Sheet">#14171C</Color>
+          <Color x:Key="Rail">#101317</Color>
+          <Color x:Key="Ink">#E5E7EB</Color>
+          <Color x:Key="Ink2">#B8BEC8</Color>
+          <Color x:Key="Muted">#8A919C</Color>
+          <Color x:Key="Rule">#262B33</Color>
+          <Color x:Key="Rule2">#1C2027</Color>
+          <Color x:Key="Proof">#6B9BFF</Color>
+          <Color x:Key="ProofTint">#15213A</Color>
+          <Color x:Key="Critical">#FF7A70</Color>
+          <Color x:Key="High">#F5A25D</Color>
+          <Color x:Key="Medium">#AEB5BF</Color>
+          <Color x:Key="Low">#6B7280</Color>
+          <Color x:Key="Code">#0A0E14</Color>
+          <Color x:Key="Navy">#08090B</Color>
+          <Color x:Key="Accent">#6B9BFF</Color>
+          <Color x:Key="AccentTint">#15213A</Color>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <FontFamily x:Key="Serif">avares://VERA/Assets/Fonts#IBM Plex Sans, Segoe UI Variable Text, Segoe UI, sans-serif</FontFamily>
+      <FontFamily x:Key="Sans">avares://VERA/Assets/Fonts#IBM Plex Sans, Segoe UI Variable Text, Segoe UI, Cantarell, sans-serif</FontFamily>
+      <FontFamily x:Key="Cond">avares://VERA/Assets/Fonts#IBM Plex Sans Condensed, IBM Plex Sans, Arial Narrow, sans-serif</FontFamily>
+      <FontFamily x:Key="Mono">avares://VERA/Assets/Fonts#IBM Plex Mono, Cascadia Mono, Consolas, DejaVu Sans Mono, monospace</FontFamily>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{DynamicResource Paper}" />
+    <Setter Property="FontFamily" Value="{StaticResource Sans}" />
+    <Setter Property="FontSize" Value="13.5" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+  </Style>
+
+  <!-- type roles -->
+  <Style Selector="TextBlock.title"><Setter Property="FontSize" Value="24" /><Setter Property="FontWeight" Value="Medium" /></Style>
+  <Style Selector="TextBlock.h2"><Setter Property="FontSize" Value="16" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+  <Style Selector="TextBlock.kicker"><Setter Property="FontSize" Value="11" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="LetterSpacing" Value="1.2" /><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
+  <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
+  <Style Selector="TextBlock.mono, SelectableTextBlock.mono"><Setter Property="FontFamily" Value="{StaticResource Mono}" /><Setter Property="FontSize" Value="12.5" /></Style>
+  <Style Selector="TextBlock.big"><Setter Property="FontFamily" Value="{StaticResource Cond}" /><Setter Property="FontSize" Value="34" /><Setter Property="FontWeight" Value="Light" /></Style>
+
+  <!-- the rail -->
+  <Style Selector="RadioButton.nav">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="bg" Padding="14,9" CornerRadius="6" Background="Transparent">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Border Name="tick" Width="3" Height="16" CornerRadius="2" Background="Transparent" />
+            <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Setter Property="Foreground" Value="{DynamicResource Ink2}" />
+    <Setter Property="FontSize" Value="13.5" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="RadioButton.nav:pointerover /template/ Border#bg"><Setter Property="Background" Value="{DynamicResource Rule2}" /></Style>
+  <Style Selector="RadioButton.nav:checked /template/ Border#bg"><Setter Property="Background" Value="{DynamicResource Sheet}" /></Style>
+  <Style Selector="RadioButton.nav:checked /template/ Border#tick"><Setter Property="Background" Value="{DynamicResource Proof}" /></Style>
+  <Style Selector="RadioButton.nav:checked"><Setter Property="Foreground" Value="{DynamicResource Ink}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+
+  <!-- surfaces -->
+  <Style Selector="Border.sheet"><Setter Property="Background" Value="{DynamicResource Sheet}" /><Setter Property="BorderBrush" Value="{DynamicResource Rule}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="3" /></Style>
+  <Style Selector="Border.code"><Setter Property="Background" Value="{DynamicResource Code}" /><Setter Property="CornerRadius" Value="4" /><Setter Property="Padding" Value="12,10" /></Style>
+  <Style Selector="Border.code SelectableTextBlock"><Setter Property="Foreground" Value="#E9E6DF" /></Style>
+
+  <!-- rating chip: a coloured rule, not a coloured slab -->
+  <Style Selector="Border.rating"><Setter Property="Background" Value="Transparent" /><Setter Property="Padding" Value="0" /></Style>
+  <Style Selector="Border.rating TextBlock"><Setter Property="FontSize" Value="12.5" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Foreground" Value="{DynamicResource Ink2}" /></Style>
+  <Style Selector="Border.rating.Critical TextBlock"><Setter Property="Foreground" Value="{DynamicResource Critical}" /></Style>
+  <Style Selector="Border.rating.High TextBlock"><Setter Property="Foreground" Value="{DynamicResource High}" /></Style>
+  <Style Selector="Border.rating.Low TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
+  
+
+  <!-- the verification stamp: only VERA can put it on a finding -->
+  <Style Selector="Border.stamp">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="Border.stamp TextBlock"><Setter Property="FontWeight" Value="Medium" /><Setter Property="FontSize" Value="13" /><Setter Property="Foreground" Value="{DynamicResource Proof}" /></Style>
+
+  <!-- verdicts: the stamp in three inks -->
+  <Style Selector="Border.stamp.no TextBlock"><Setter Property="Foreground" Value="{DynamicResource Critical}" /></Style>
+  <Style Selector="Border.stamp.partly TextBlock"><Setter Property="Foreground" Value="{DynamicResource High}" /></Style>
+
+  <!-- ask -->
+  <Style Selector="TextBlock.h1"><Setter Property="FontSize" Value="22" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+  <Style Selector="StackPanel.answer">
+    <Setter Property="Opacity" Value="1" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.28" Easing="CubicEaseOut" FillMode="Forward">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="Border.correction"><Setter Property="BorderBrush" Value="{DynamicResource High}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="4" /><Setter Property="Padding" Value="8,2" /></Style>
+  <Style Selector="Border.correction TextBlock"><Setter Property="Foreground" Value="{DynamicResource High}" /><Setter Property="FontSize" Value="12" /></Style>
+  <Style Selector="Button.chip">
+    <Setter Property="Background" Value="{DynamicResource Sheet}" /><Setter Property="BorderBrush" Value="{DynamicResource Rule}" /><Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="3" /><Setter Property="Padding" Value="11,5" /><Setter Property="Margin" Value="0,0,8,8" /><Setter Property="Foreground" Value="{DynamicResource Ink2}" />
+    <Setter Property="Transitions"><Transitions><BrushTransition Property="BorderBrush" Duration="0:0:0.12" /></Transitions></Setter>
+  </Style>
+  <Style Selector="Button.chip:pointerover /template/ ContentPresenter"><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /><Setter Property="Background" Value="{DynamicResource Sheet}" /></Style>
+  <Style Selector="Button.right"><Setter Property="Background" Value="{DynamicResource Rule2}" /><Setter Property="BorderBrush" Value="{DynamicResource Rule}" /><Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="5" /><Setter Property="Padding" Value="9,4" /><Setter Property="Margin" Value="0,0,6,6" /></Style>
+  <Style Selector="Button.right.sel"><Setter Property="BorderBrush" Value="{DynamicResource Ink}" /><Setter Property="Background" Value="{DynamicResource Sheet}" /></Style>
+  <Style Selector="Button.right TextBlock.mark"><Setter Property="FontWeight" Value="Bold" /><Setter Property="Foreground" Value="{DynamicResource Critical}" /></Style>
+  <Style Selector="Button.right.yes TextBlock.mark"><Setter Property="Foreground" Value="{DynamicResource Proof}" /></Style>
+  <Style Selector="TextBox.askbar, TextBox.ask"><Setter Property="CornerRadius" Value="3" /><Setter Property="Padding" Value="12,7" /><Setter Property="Background" Value="{DynamicResource Sheet}" /><Setter Property="BorderBrush" Value="{DynamicResource Rule}" /></Style>
+  <Style Selector="TextBox.askbar:focus /template/ Border#PART_BorderElement, TextBox.ask:focus /template/ Border#PART_BorderElement"><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /></Style>
+  <Style Selector="Border.composer"><Setter Property="CornerRadius" Value="3" /><Setter Property="BoxShadow" Value="0 12 30 -12 #40000000" /></Style>
+  <Style Selector="Button.icon"><Setter Property="Width" Value="38" /><Setter Property="Height" Value="38" /><Setter Property="CornerRadius" Value="8" /><Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="Background" Value="{DynamicResource Sheet}" /><Setter Property="BorderBrush" Value="{DynamicResource Rule}" /><Setter Property="BorderThickness" Value="1" /></Style>
+
+  <!-- navigation list: the rail -->
+  <Style Selector="ListBox.nav ListBoxItem"><Setter Property="CornerRadius" Value="6" /><Setter Property="Padding" Value="10,7" /><Setter Property="Margin" Value="0,1" /><Setter Property="Foreground" Value="{DynamicResource Ink2}" />
+    <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.12" /></Transitions></Setter></Style>
+  <Style Selector="ListBox.nav ListBoxItem:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource Rule2}" /></Style>
+  <Style Selector="ListBox.nav ListBoxItem:selected /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentTint}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /><Setter Property="BorderThickness" Value="3,0,0,0" /></Style>
+  <Style Selector="ListBox.nav ListBoxItem:selected"><Setter Property="Foreground" Value="{DynamicResource Ink}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+
+  <Style Selector="Button.primary"><Setter Property="Background" Value="{DynamicResource Ink}" /><Setter Property="Foreground" Value="White" /><Setter Property="CornerRadius" Value="4" /><Setter Property="Padding" Value="14,7" /></Style>
+  <Style Selector="DataGrid, ListBox"><Setter Property="Background" Value="Transparent" /></Style>
+</Styles>

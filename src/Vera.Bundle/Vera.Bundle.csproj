@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Vera.Bundle</RootNamespace>
+    <Description>Scan bundle format: manifest, compressed JSON lines per table, SHA256SUMS and an optional ECDSA P-256 signature.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vera.Core\Vera.Core.csproj" />
+  </ItemGroup>
+</Project>

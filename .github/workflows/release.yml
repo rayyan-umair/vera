@@ -1,0 +1,118 @@
+# Builds and publishes a GitHub Release when a version tag is pushed, e.g. `git tag -a v0.4.0 -m "VERA 0.4.0"`.
+# A tag with a hyphen (v0.4.0-rc.1) becomes a pre-release.
+name: release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: v
+        name: tag must match <Version> in Directory.Build.props and have a CHANGELOG entry
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"          # v0.4.0-rc.1 -> 0.4.0-rc.1
+          base="${tag%%-*}"                   # 0.4.0
+          props=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          if [ "$props" != "$base" ]; then echo "::error::Tag $GITHUB_REF_NAME does not match <Version>$props</Version>"; exit 1; fi
+          grep -q "^## \[$base\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## [$base]' section"; exit 1; }
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+          [[ "$tag" == *-* ]] && echo "prerelease=true" >> "$GITHUB_OUTPUT" || echo "prerelease=false" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: build linux-x64
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: '10.0.x' }
+      - run: sudo apt-get update && sudo apt-get install -y acl libcap2-bin openssh-client
+      - run: sudo bash lab/linux/seed-lab.sh
+      - run: dotnet build tests/Vera.Tests -c Release
+      - run: sudo -E env "PATH=$PATH" dotnet run --project tests/Vera.Tests -c Release --no-build
+      - name: publish
+        shell: bash
+        run: |
+          v=${{ needs.check.outputs.version }}
+          dotnet publish src/Vera.Cli -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -p:Version=${v%%-*} -o out/vera-$v-linux-x64
+          cp -r config README.md LICENSE CHANGELOG.md out/vera-$v-linux-x64/
+          mkdir -p dist && tar -C out -czf dist/vera-$v-linux-x64.tar.gz vera-$v-linux-x64
+      - uses: actions/upload-artifact@v7
+        with: { name: linux, path: dist/*, if-no-files-found: error }
+
+  windows:
+    name: build win-x64
+    needs: check
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: '10.0.x' }
+      - run: dotnet build tests/Vera.Tests -c Release
+      - run: dotnet run --project tests/Vera.Tests -c Release --no-build
+      - name: fonts for the desktop app (IBM Plex, OFL)
+        shell: pwsh
+        run: ./build/fetch-fonts.ps1
+      - name: publish
+        shell: pwsh
+        run: |
+          $v = '${{ needs.check.outputs.version }}'; $n = $v.Split('-')[0]
+          dotnet publish src/Vera.Cli -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:Version=$n -o "out/vera-$v-win-x64"
+          dotnet publish src/Vera.App -c Release -r win-x64 --self-contained -p:Version=$n -o "out/vera-app-$v-win-x64"
+          foreach ($d in "out/vera-$v-win-x64", "out/vera-app-$v-win-x64") { Copy-Item config,README.md,LICENSE,CHANGELOG.md $d -Recurse -Force }
+          Copy-Item "out/vera-$v-win-x64/vera.exe" "out/vera-app-$v-win-x64/" -Force   # the app's setup wizard schedules scans with it
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive "out/vera-$v-win-x64" "dist/vera-$v-win-x64.zip"
+          Compress-Archive "out/vera-app-$v-win-x64" "dist/vera-app-$v-win-x64.zip"
+      - uses: actions/upload-artifact@v7
+        with: { name: windows, path: dist/*, if-no-files-found: error }
+
+  publish:
+    name: publish release
+    needs: [check, linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write        # create the release
+      id-token: write        # build provenance (public repositories)
+      attestations: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with: { path: dist, merge-multiple: true }
+      - name: checksums
+        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: sign checksums (when the RELEASE_SIGNING_KEY secret is set)
+        env: { KEY: '${{ secrets.RELEASE_SIGNING_KEY }}' }
+        if: env.KEY != ''
+        run: |
+          printf '%s\n' "$KEY" > /tmp/release.pem
+          openssl dgst -sha256 -sign /tmp/release.pem -out dist/SHA256SUMS.sig dist/SHA256SUMS
+          openssl pkey -in /tmp/release.pem -pubout -out dist/release-signing.pub.pem
+          rm -f /tmp/release.pem
+      - name: build provenance (public repositories only)
+        if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@v3
+        with: { subject-path: 'dist/*.zip, dist/*.tar.gz' }
+      - name: release notes from CHANGELOG.md
+        run: |
+          v=${{ needs.check.outputs.version }}; base=${v%%-*}
+          awk -v h="## [$base]" 'index($0,h)==1{f=1;next} /^## \[/{if(f)exit} f' CHANGELOG.md > notes.md
+          cat notes.md
+      - name: create the GitHub Release
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          flags=""; [ "${{ needs.check.outputs.prerelease }}" = "true" ] && flags="--prerelease"
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "VERA ${{ needs.check.outputs.version }}" --notes-file notes.md $flags

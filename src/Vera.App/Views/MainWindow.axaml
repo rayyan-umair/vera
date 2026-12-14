@@ -1,0 +1,473 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Vera.App.ViewModels"
+        x:Class="Vera.App.Views.MainWindow"
+        Title="VERA · Verified Entitlement Review &amp; Assurance"
+        Width="1360" Height="860" MinWidth="1040" MinHeight="640">
+
+  <Window.DataTemplates>
+
+    <!-- Dashboard -->
+    <DataTemplate DataType="{x:Type vm:DashboardVm}">
+      <ScrollViewer>
+        <StackPanel Spacing="20" Margin="0,0,0,24">
+          <Border Classes="sheet">
+            <UniformGrid Columns="5">
+              <StackPanel Margin="18,14"><TextBlock Classes="big" Foreground="{DynamicResource Critical}" Text="{Binding Critical}" /><TextBlock Classes="kicker" Text="Critical open" /></StackPanel>
+              <StackPanel Margin="18,14"><TextBlock Classes="big" Foreground="{DynamicResource High}" Text="{Binding High}" /><TextBlock Classes="kicker" Text="High open" /></StackPanel>
+              <StackPanel Margin="18,14"><TextBlock Classes="big" Foreground="{DynamicResource Ink}" Text="{Binding Medium}" /><TextBlock Classes="kicker" Text="Medium open" /></StackPanel>
+              <StackPanel Margin="18,14"><TextBlock Classes="big" Foreground="{DynamicResource Ink}" Text="{Binding Low}" /><TextBlock Classes="kicker" Text="Low open" /></StackPanel>
+              <StackPanel Margin="18,14"><TextBlock Classes="big" Foreground="{DynamicResource Ink}" Text="{Binding Verified}" /><TextBlock Classes="kicker" Text="Fixes verified" /></StackPanel>
+            </UniformGrid>
+          </Border>
+          <TextBlock Classes="h2" Text="Top risks" />
+          <ItemsControl ItemsSource="{Binding Top}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="sheet" Margin="0,0,0,6" Padding="14,10">
+                  <Grid ColumnDefinitions="90,110,*,160">
+                    <TextBlock Classes="mono muted" Text="{Binding Id}" VerticalAlignment="Center" />
+                    <Border Grid.Column="1" Classes="rating" Classes.Critical="{Binding IsCritical}" Classes.High="{Binding IsHigh}" Classes.Medium="{Binding IsMedium}" Classes.Low="{Binding IsLow}" HorizontalAlignment="Left">
+                      <TextBlock Text="{Binding Rating}" />
+                    </Border>
+                    <TextBlock Grid.Column="2" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Classes="muted" Text="{Binding Status}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="h2" Text="Unclassified places with findings" />
+          <ItemsControl ItemsSource="{Binding Unclassified}">
+            <ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="mono" Margin="0,3" Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
+    </DataTemplate>
+
+    <!-- Ask -->
+    <DataTemplate DataType="{x:Type vm:AskVm}">
+      <DockPanel>
+        <Border DockPanel.Dock="Bottom" Classes="sheet composer" Margin="0,12,0,0" Padding="8">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBox Classes="ask" Text="{Binding Question}" Watermark="Ask: can john write payroll?  ·  who can become root?  ·  what changed in /srv/hr?">
+              <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding AskCommand}" /></TextBox.KeyBindings>
+            </TextBox>
+            <Button Grid.Column="1" Classes="primary" Margin="8,0,0,0" Content="Ask" Command="{Binding AskCommand}" />
+            <Button Grid.Column="2" Margin="8,0,0,0" Content="Clear" Command="{Binding Clear}" />
+          </Grid>
+        </Border>
+        <ScrollViewer Name="AskScroll">
+          <StackPanel Spacing="22" Margin="0,0,8,12">
+            <StackPanel Spacing="12" IsVisible="{Binding IsEmpty}" Margin="0,10,0,0">
+              <TextBlock Classes="h1" TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left" Text="Ask about access, changes and findings, in plain words." />
+              <TextBlock Classes="muted" TextWrapping="Wrap" MaxWidth="680" HorizontalAlignment="Left" Text="VERA reads the question with a small fixed grammar, matches names to accounts and folders (typos included), and answers from the scan with the reasoning chain. Nothing leaves this machine." />
+              <ItemsControl ItemsSource="{Binding Examples}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate><DataTemplate>
+                  <Button Classes="chip" Content="{Binding}" Command="{Binding $parent[ItemsControl].((vm:AskVm)DataContext).AskThis}" CommandParameter="{Binding}" />
+                </DataTemplate></ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding Thread}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="26" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:AnswerVm}">
+                  <StackPanel Spacing="6" Classes="answer">
+                    <TextBlock Classes="h2" Text="{Binding Question}" TextWrapping="Wrap" />
+                    <TextBlock Classes="mono muted" FontSize="12" Text="{Binding Understood}" TextWrapping="Wrap" />
+                    <Border Classes="correction" IsVisible="{Binding HasCorrections}" HorizontalAlignment="Left"><TextBlock Text="{Binding Corrections}" TextWrapping="Wrap" /></Border>
+                    <Border Classes="sheet" Padding="18,16" Margin="0,6,0,0">
+                      <StackPanel Spacing="12">
+                        <Grid ColumnDefinitions="Auto,*">
+                          <Border Classes="stamp" Classes.no="{Binding IsNo}" Classes.partly="{Binding IsPartly}" IsVisible="{Binding HasVerdict}" Margin="0,0,14,0" VerticalAlignment="Center"><TextBlock Text="{Binding VerdictText}" /></Border>
+                          <SelectableTextBlock Grid.Column="1" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" Text="{Binding Headline}" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding Rights}" IsVisible="{Binding HasRights}">
+                          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate><DataTemplate DataType="{x:Type vm:RightChip}">
+                            <Button Classes="right" Classes.yes="{Binding Allowed}" Classes.sel="{Binding Selected}" Command="{Binding $parent[ItemsControl].((vm:AnswerVm)DataContext).PickRight}" CommandParameter="{Binding}">
+                              <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Classes="mark" Text="{Binding Mark}" /><TextBlock Text="{Binding Name}" /></StackPanel>
+                            </Button>
+                          </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <ItemsControl ItemsSource="{Binding Chain}" IsVisible="{Binding HasRights}">
+                          <ItemsControl.ItemTemplate><DataTemplate>
+                            <Grid ColumnDefinitions="22,*" Margin="0,2">
+                              <Ellipse Width="9" Height="9" Stroke="{DynamicResource Muted}" StrokeThickness="2" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" />
+                            </Grid>
+                          </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Classes="muted" Margin="22,0,0,0" TextWrapping="Wrap" Text="{Binding Reason}" IsVisible="{Binding HasRights}" />
+                        <ItemsControl ItemsSource="{Binding Blocks}">
+                          <ItemsControl.ItemTemplate><DataTemplate DataType="{x:Type vm:AskBlockVm}">
+                            <StackPanel Spacing="6" Margin="0,8,0,0">
+                              <TextBlock Classes="kicker" Text="{Binding Title}" />
+                              <ItemsControl ItemsSource="{Binding Rows}">
+                                <ItemsControl.ItemTemplate><DataTemplate>
+                                  <Border BorderBrush="{DynamicResource Rule2}" BorderThickness="0,0,0,1" Padding="0,6">
+                                    <ItemsControl ItemsSource="{Binding}">
+                                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                      <ItemsControl.ItemTemplate><DataTemplate><SelectableTextBlock Margin="0,0,12,0" TextWrapping="Wrap" Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                  </Border>
+                                </DataTemplate></ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                              <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Note}" IsVisible="{Binding HasNote}" />
+                              <Border Classes="code" IsVisible="{Binding HasCommand}"><SelectableTextBlock Classes="mono" TextWrapping="Wrap" Text="{Binding Command}" /></Border>
+                            </StackPanel>
+                          </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <StackPanel Spacing="6" IsVisible="{Binding HasRelated}">
+                          <TextBlock Classes="kicker" Text="RELATED FINDINGS" />
+                          <ItemsControl ItemsSource="{Binding Related}">
+                            <ItemsControl.ItemTemplate><DataTemplate>
+                              <Grid ColumnDefinitions="80,110,*,150" Margin="0,3">
+                                <TextBlock Classes="mono muted" Text="{Binding Id}" VerticalAlignment="Center" />
+                                <Border Grid.Column="1" Classes="rating" Classes.Critical="{Binding IsCritical}" Classes.High="{Binding IsHigh}" Classes.Medium="{Binding IsMedium}" Classes.Low="{Binding IsLow}" HorizontalAlignment="Left"><TextBlock Text="{Binding Rating}" /></Border>
+                                <TextBlock Grid.Column="2" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Classes="muted" Text="{Binding Status}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                              </Grid>
+                            </DataTemplate></ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                        <ItemsControl ItemsSource="{Binding FollowUps}">
+                          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate><DataTemplate>
+                            <Button Classes="chip" Content="{Binding}" Command="{Binding $parent[Window].((vm:ShellViewModel)DataContext).Asker.AskThis}" CommandParameter="{Binding}" />
+                          </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Classes="mono muted" FontSize="11" Text="{Binding Timing}" />
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </DataTemplate>
+
+    <!-- Hosts -->
+    <DataTemplate DataType="{x:Type vm:HostsVm}">
+      <StackPanel Spacing="16">
+        <Border Classes="sheet" Padding="18">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="kicker" Text="IMPORT A SCAN BUNDLE" />
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <TextBox Text="{Binding BundlePath}" Watermark="/path/to/host.vbundle" FontFamily="{StaticResource Mono}" />
+              <Button Grid.Column="1" Classes="primary" Margin="8,0,0,0" Content="Import and analyse" Command="{Binding Import}" />
+              <Button Grid.Column="2" Margin="8,0,0,0" Content="Scan this machine" Command="{Binding ScanHere}" />
+            </Grid>
+            <TextBlock Classes="muted" Text="{Binding Message}" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Remote Linux hosts: vera remote --host user@server --sudo. The collector is copied, run, and removed; only the bundle comes back." />
+          </StackPanel>
+        </Border>
+        <TextBlock Classes="h2" Text="Scan history" />
+        <ItemsControl ItemsSource="{Binding Scans}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnDefinitions="2*,*,*,*,*" Margin="0,4">
+                <TextBlock Classes="mono" Text="{Binding Id}" />
+                <TextBlock Grid.Column="1" Text="{Binding HostName}" />
+                <TextBlock Grid.Column="2" Classes="mono" Text="{Binding Finished, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
+                <TextBlock Grid.Column="3" Text="{Binding Objects, StringFormat='{}{0:N0} objects'}" />
+                <TextBlock Grid.Column="4" Classes="muted" Text="{Binding Errors, StringFormat='{}{0:N0} unreadable'}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- Explorer -->
+    <DataTemplate DataType="{x:Type vm:ExplorerVm}">
+      <Grid ColumnDefinitions="340,16,*">
+        <Border Classes="sheet">
+          <TreeView ItemsSource="{Binding Roots}" SelectedItem="{Binding Selected}">
+            <TreeView.ItemTemplate>
+              <TreeDataTemplate ItemsSource="{Binding Children}">
+                <TextBlock Classes="mono" Text="{Binding Name}" Opacity="{Binding Hidden, Converter={x:Static BoolConverters.Not}}" />
+              </TreeDataTemplate>
+            </TreeView.ItemTemplate>
+          </TreeView>
+        </Border>
+        <Border Grid.Column="2" Classes="sheet" Padding="20">
+          <StackPanel Spacing="10">
+            <SelectableTextBlock Classes="mono" FontSize="15" Text="{Binding Header}" />
+            <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto">
+              <TextBlock Classes="kicker" Text="OWNER" /><TextBlock Grid.Column="1" Classes="mono" Text="{Binding Owner}" />
+              <TextBlock Grid.Row="1" Classes="kicker" Text="MODE" /><TextBlock Grid.Row="1" Grid.Column="1" Classes="mono" Text="{Binding Mode}" />
+              <TextBlock Grid.Row="2" Classes="kicker" Text="CLASSIFICATION" /><TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ClassificationText}" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Classes="muted" VerticalAlignment="Center" Text="Tag as" />
+              <Button Content="Public" Command="{Binding Tag}" CommandParameter="Public" />
+              <Button Content="Internal" Command="{Binding Tag}" CommandParameter="Internal" />
+              <Button Content="Confidential" Command="{Binding Tag}" CommandParameter="Confidential" />
+              <Button Content="Restricted" Command="{Binding Tag}" CommandParameter="Restricted" />
+            </StackPanel>
+            <TextBlock Classes="kicker" Margin="0,10,0,0" Text="PERMISSIONS" />
+            <ItemsControl ItemsSource="{Binding Entries}">
+              <ItemsControl.ItemTemplate><DataTemplate><SelectableTextBlock Classes="mono" Margin="0,2" Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </DataTemplate>
+
+    <!-- Discovery -->
+    <DataTemplate DataType="{x:Type vm:DiscoveryVm}">
+      <Grid ColumnDefinitions="300,16,*">
+        <ListBox ItemsSource="{Binding Queries}" SelectedItem="{Binding Query}">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Margin="2,4">
+                <TextBlock FontWeight="SemiBold" Text="{Binding Name}" TextWrapping="Wrap" />
+                <TextBlock Classes="muted" FontSize="12" Text="{Binding Finds}" TextWrapping="Wrap" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <DockPanel Grid.Column="2">
+          <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
+            <TextBlock Classes="h2" Text="{Binding Query.Name}" />
+            <TextBlock TextWrapping="Wrap" Text="{Binding Query.Why}" />
+            <Border Classes="code"><SelectableTextBlock Classes="mono" Text="{Binding Query.Command}" /></Border>
+            <TextBlock Classes="muted" Text="{Binding Summary}" TextWrapping="Wrap" />
+          </StackPanel>
+          <ListBox ItemsSource="{Binding Rows}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="3*,90,140,110,*">
+                  <SelectableTextBlock Classes="mono" Text="{Binding Path}" />
+                  <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Type}" />
+                  <TextBlock Grid.Column="2" Classes="mono" Text="{Binding Owner}" />
+                  <TextBlock Grid.Column="3" Classes="mono" Text="{Binding Permissions}" />
+                  <TextBlock Grid.Column="4" Classes="muted" Text="{Binding Note}" TextTrimming="CharacterEllipsis" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Grid>
+    </DataTemplate>
+
+    <!-- Access -->
+    <DataTemplate DataType="{x:Type vm:AccessVm}">
+      <Grid RowDefinitions="Auto,*" ColumnDefinitions="*,16,*">
+        <StackPanel Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="10" Margin="0,0,0,16">
+          <ComboBox ItemsSource="{Binding Accounts}" SelectedItem="{Binding Account}" MinWidth="200" PlaceholderText="Account">
+            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBox Text="{Binding Path}" MinWidth="460" FontFamily="{StaticResource Mono}" Watermark="/srv/finance/payroll" />
+          <CheckBox IsChecked="{Binding Network}" Content="Network (through a share)" />
+        </StackPanel>
+        <Border Grid.Row="1" Classes="sheet" Padding="18">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="kicker" Text="EFFECTIVE ACCESS AND WHY" />
+            <ItemsControl ItemsSource="{Binding Rights}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Margin="0,6">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                      <TextBlock Text="{Binding Mark}" FontWeight="Bold" />
+                      <TextBlock Width="150" FontWeight="SemiBold" Text="{Binding Right}" />
+                      <TextBlock Text="{Binding Reason}" TextWrapping="Wrap" MaxWidth="420" />
+                    </StackPanel>
+                    <TextBlock Classes="mono muted" Margin="24,2,0,0" Text="{Binding Chain}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ItemsControl ItemsSource="{Binding Notes}">
+              <ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="muted" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+        <Border Grid.Row="1" Grid.Column="2" Classes="sheet" Padding="18">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="kicker" Text="WHO CAN GET IN · ACCESS REVIEW" />
+            <ItemsControl ItemsSource="{Binding Who}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,5">
+                    <StackPanel>
+                      <TextBlock FontWeight="SemiBold" Text="{Binding Name}" />
+                      <TextBlock Classes="muted" FontSize="12" Text="{Binding How}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Keep" Margin="6,0" Command="{Binding $parent[ItemsControl].((vm:AccessVm)DataContext).Keep}" CommandParameter="{Binding}" />
+                    <Button Grid.Column="2" Content="Remove" Command="{Binding $parent[ItemsControl].((vm:AccessVm)DataContext).Remove}" CommandParameter="{Binding}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </DataTemplate>
+
+    <!-- Findings -->
+    <DataTemplate DataType="{x:Type vm:FindingsVm}">
+      <Grid ColumnDefinitions="3*,16,2*">
+        <DockPanel>
+          <ComboBox DockPanel.Dock="Top" Margin="0,0,0,10" ItemsSource="{Binding Filters}" SelectedItem="{Binding Filter}" />
+          <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="72,48,110,*,150" Margin="0,3">
+                  <TextBlock Classes="mono muted" Text="{Binding Id}" />
+                  <TextBlock Classes="mono" Text="{Binding Rule}" />
+                  <TextBlock FontWeight="SemiBold" Text="{Binding Rating}" />
+                  <TextBlock Grid.Column="3" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="4" Classes="muted" HorizontalAlignment="Right" Text="{Binding Status}" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+        <Border Grid.Column="2" Classes="sheet" Padding="18">
+          <ScrollViewer>
+            <StackPanel Spacing="10">
+              <Border Classes="stamp" HorizontalAlignment="Left" IsVisible="{Binding Selected.IsVerified}"><TextBlock Text="VERIFIED" /></Border>
+              <TextBlock FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" Text="{Binding Selected.Title}" />
+              <ItemsControl ItemsSource="{Binding Evidence}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="140,*" Margin="0,2">
+                      <TextBlock Classes="muted" Text="{Binding Key}" />
+                      <SelectableTextBlock Grid.Column="1" Classes="mono" TextWrapping="Wrap" Text="{Binding Value}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="kicker" Text="RECOMMENDATION" />
+              <TextBlock TextWrapping="Wrap" Text="{Binding Recommendation}" />
+              <Border Classes="code"><SelectableTextBlock Classes="mono" TextWrapping="Wrap" Text="{Binding Remediation}" /></Border>
+              <TextBlock Classes="muted" FontSize="12" Text="Generated for copying. VERA never runs commands." />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBox Width="170" Watermark="Owner" Text="{Binding OwnerInput}" />
+                <TextBox Width="120" Watermark="2027-01-31" Text="{Binding DueInput}" />
+                <Button Content="Plan" Command="{Binding Plan}" />
+                <Button Content="Mark remediated" Command="{Binding Remediated}" />
+                <Button Content="Close" Command="{Binding Close}" />
+              </StackPanel>
+              <TextBlock Foreground="{DynamicResource Critical}" Text="{Binding Error}" TextWrapping="Wrap" />
+              <TextBlock Classes="kicker" Text="HISTORY" />
+              <ItemsControl ItemsSource="{Binding History}">
+                <ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="mono" FontSize="12" TextWrapping="Wrap" Margin="0,2" Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </Grid>
+    </DataTemplate>
+
+    <!-- Timeline -->
+    <DataTemplate DataType="{x:Type vm:TimelineVm}">
+      <Grid ColumnDefinitions="*,16,300">
+        <DockPanel>
+          <TextBox DockPanel.Dock="Top" Margin="0,0,0,10" Text="{Binding PathFilter}" FontFamily="{StaticResource Mono}" Watermark="Filter by path, e.g. /srv/hr" />
+          <ListBox ItemsSource="{Binding Events}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="150,130,100,*" Margin="0,3">
+                  <TextBlock Classes="mono" Text="{Binding Time, StringFormat='{}{0:yyyy-MM-dd HH:mm:ss}'}" />
+                  <TextBlock Grid.Column="1" FontWeight="SemiBold" Text="{Binding Source}" />
+                  <TextBlock Grid.Column="2" Classes="muted" Text="{Binding Confidence}" />
+                  <StackPanel Grid.Column="3">
+                    <TextBlock Classes="mono" Text="{Binding Path}" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Detail}" />
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+        <Border Grid.Column="2" Classes="sheet" Padding="16">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="kicker" Text="AUDIT READINESS" />
+            <ItemsControl ItemsSource="{Binding Readiness}">
+              <ItemsControl.ItemTemplate><DataTemplate><TextBlock Margin="0,3" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Classes="muted" Margin="0,10,0,0" TextWrapping="Wrap" Text="VERA cannot show activity the system never recorded. Live tail: vera tail --path /srv/hr" />
+          </StackPanel>
+        </Border>
+      </Grid>
+    </DataTemplate>
+
+    <!-- Reports -->
+    <DataTemplate DataType="{x:Type vm:ReportsVm}">
+      <Border Classes="sheet" Padding="20" VerticalAlignment="Top">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h2" Text="Evidence pack" />
+          <TextBlock TextWrapping="Wrap" Text="Executive summary, findings report, control coverage, access review record and scan errors, with CSV and JSON exports, sealed with SHA256SUMS." />
+          <TextBox Text="{Binding OutputFolder}" FontFamily="{StaticResource Mono}" />
+          <Button Classes="primary" HorizontalAlignment="Left" Content="Build evidence pack" Command="{Binding Build}" />
+          <TextBlock Classes="muted" Text="{Binding Message}" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+  </Window.DataTemplates>
+
+  <Grid ColumnDefinitions="232,*">
+    <!-- rail -->
+    <Border Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Rule}" BorderThickness="0,0,1,0">
+      <DockPanel Margin="14,18">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="6,0,0,22">
+          <Viewbox Width="26" Height="26">
+            <Canvas Width="24" Height="24">
+              <Path Data="M14 2.5 H5.5 A3 3 0 0 0 2.5 5.5 V18.5 A3 3 0 0 0 5.5 21.5 H18.5 A3 3 0 0 0 21.5 18.5 V10" Stroke="{DynamicResource Ink}" StrokeThickness="1.6" StrokeLineCap="Round" />
+              <Path Data="M6.5 12 L10.5 16.5 L21.5 3.5" Stroke="{DynamicResource Proof}" StrokeThickness="2.2" StrokeLineCap="Square" />
+            </Canvas>
+          </Viewbox>
+          <TextBlock Text="VERA" FontWeight="SemiBold" LetterSpacing="2.6" VerticalAlignment="Center" />
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,18">
+          <TextBlock Classes="kicker" Margin="6,0" Text="HOST" />
+          <ComboBox ItemsSource="{Binding Hosts}" SelectedItem="{Binding Host}" HorizontalAlignment="Stretch">
+            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+        </StackPanel>
+        <TextBlock DockPanel.Dock="Bottom" Classes="muted" FontSize="11" Margin="6,0" TextWrapping="Wrap" Text="Read-only. VERA prints the fix and proves it with the next scan; it never changes a permission.  Ctrl+K: ask." />
+        <ListBox Classes="nav" ItemsSource="{Binding Sections}" SelectedItem="{Binding Current}" Background="Transparent">
+          <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Title}" Margin="4,3" /></DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+    <!-- content -->
+    <DockPanel Grid.Column="1" Margin="32,24,32,16">
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,18">
+        <StackPanel VerticalAlignment="Bottom">
+          <TextBlock Classes="title" Text="{Binding Current.Title}" />
+          <TextBlock Classes="mono muted" FontSize="12" Text="{Binding Status}" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+          <TextBox Name="AskBar" Classes="askbar" Width="420" Text="{Binding AskText}" Watermark="Ask anything   (Ctrl+K)">
+            <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding AskFromBar}" /></TextBox.KeyBindings>
+          </TextBox>
+          <Button Classes="icon" ToolTip.Tip="Setup: organisation, scan scope, AI, integrations, schedule" Command="{Binding OpenSetup}" Content="⚙" />
+          <Button Classes="icon" ToolTip.Tip="Light / dark" Command="{Binding ToggleTheme}" Content="◐" />
+        </StackPanel>
+      </Grid>
+      <!-- first run: no settings yet -->
+      <Border DockPanel.Dock="Top" Classes="sheet" Padding="16,12" Margin="0,0,0,16" IsVisible="{Binding NeedsSetup}" BorderBrush="{DynamicResource Accent}">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="2">
+            <TextBlock FontWeight="SemiBold" Text="Finish setting up VERA" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="Name your organisation, choose what to scan, and connect AI, Slack, Teams, email, Splunk, Jira or ServiceNow if you use them. About ten minutes." />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="primary" VerticalAlignment="Center" Margin="16,0,0,0" Content="Open setup" Command="{Binding OpenSetup}" />
+        </Grid>
+      </Border>
+      <TextBlock DockPanel.Dock="Top" Classes="muted" Margin="0,0,0,12" TextWrapping="Wrap" Text="{Binding SetupMessage}" IsVisible="{Binding HasSetupMessage}" />
+      <TransitioningContentControl Content="{Binding Current}">
+        <TransitioningContentControl.PageTransition>
+          <CrossFade Duration="0:0:0.16" />
+        </TransitioningContentControl.PageTransition>
+      </TransitioningContentControl>
+    </DockPanel>
+  </Grid>
+</Window>

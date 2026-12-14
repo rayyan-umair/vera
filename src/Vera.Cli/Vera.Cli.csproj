@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Vera.Cli</RootNamespace>
+    <AssemblyName>vera</AssemblyName>
+    <Description>vera: collect, import, analyse, discover, explain and report. Windows and Linux.</Description>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vera.Core\Vera.Core.csproj" />
+    <ProjectReference Include="..\Vera.Engine\Vera.Engine.csproj" />
+    <ProjectReference Include="..\Vera.Bundle\Vera.Bundle.csproj" />
+    <ProjectReference Include="..\Vera.Data\Vera.Data.csproj" />
+    <ProjectReference Include="..\Vera.Collect.Linux\Vera.Collect.Linux.csproj" />
+    <ProjectReference Include="..\Vera.Collect.Windows\Vera.Collect.Windows.csproj" />
+    <ProjectReference Include="..\Vera.Timeline\Vera.Timeline.csproj" />
+    <ProjectReference Include="..\Vera.Reports\Vera.Reports.csproj" />
+    <ProjectReference Include="..\Vera.Ai\Vera.Ai.csproj" />
+    <ProjectReference Include="..\Vera.Lab\Vera.Lab.csproj" />
+    <ProjectReference Include="..\Vera.Setup\Vera.Setup.csproj" />
+    <ProjectReference Include="..\Vera.Integrations\Vera.Integrations.csproj" />
+  </ItemGroup>
+</Project>

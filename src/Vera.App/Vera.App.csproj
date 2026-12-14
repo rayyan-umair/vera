@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The only project with package dependencies: Avalonia (MIT) for one desktop UI on Windows and Linux.
+       Build: dotnet build src/Vera.App   (uses nuget.org through this folder's NuGet.Config) -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Vera.App</RootNamespace>
+    <AssemblyName>VERA</AssemblyName>
+    <ApplicationIcon>Assets\vera.ico</ApplicationIcon>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+    <!-- rules, baselines and the discovery library travel with the app (Ask uses the library too) -->
+    <None Include="..\..\config\**" Link="config\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vera.Core\Vera.Core.csproj" />
+    <ProjectReference Include="..\Vera.Engine\Vera.Engine.csproj" />
+    <ProjectReference Include="..\Vera.Data\Vera.Data.csproj" />
+    <ProjectReference Include="..\Vera.Bundle\Vera.Bundle.csproj" />
+    <ProjectReference Include="..\Vera.Reports\Vera.Reports.csproj" />
+    <ProjectReference Include="..\Vera.Collect.Linux\Vera.Collect.Linux.csproj" />
+    <ProjectReference Include="..\Vera.Collect.Windows\Vera.Collect.Windows.csproj" />
+    <ProjectReference Include="..\Vera.Setup\Vera.Setup.csproj" />
+  </ItemGroup>
+</Project>

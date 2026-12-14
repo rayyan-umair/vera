@@ -1,0 +1,59 @@
+can john write payroll
+can jhon read the payroll folder?
+Can John read the Payroll folder?
+does sarah have access to hr
+does sarah have write access to hr
+can anyone read the board
+is anyone able to open board
+can everyone write shared
+who can write /srv/shared
+who has access to payroll
+who can read the board
+which users can delete budget
+what can john access
+what can sarah write
+what can anyone access
+what can mike access
+who can become root
+who are the admins
+sudo
+critical findings
+what was verified
+what failed verification
+high findings
+open findings
+why is F-0003 critical
+explain f-3
+F-0012
+hidden files in /tmp
+hidden files
+setuid files
+world writable folders
+executables in writable places
+files with capabilities
+odd names
+what changed in /srv/hr
+what changed since the last scan
+anything new in board
+tell me about oldtemp
+tell me about sarah
+tell me about the payroll group
+payrol
+payroll
+board
+budgte
+blah blah
+can contractor1 read /srv/board/minutes-2026-q4.pdf
+can toor read /etc/shadow
+can root delete /srv/finance/payroll
+who can write /srv/nonexistent
+can john read payroll over the network
+can Contractor1 write Payroll
+who can read Board remotely
+can it-amir delete Legal
+can svc-deploy write C:\Lab\Shared
+what can Old-Temp access
+tell me about Finance-Users
+who can read C:\Lab\HR
+can sarah read hr
+/who can read board
