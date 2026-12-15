@@ -20,6 +20,9 @@ public static class FileRights
 
     public const uint ShareRead = 0x1200A9, ShareChange = 0x1301BF, ShareFull = 0x1F01FF;
 
+    public const uint GenericBits = GenericRead | GenericWrite | GenericExecute | GenericAll;
+
+    /// <summary>What a generic right becomes when Windows maps it (inheritance, or the request side). An ACE that applies keeps its bits unmapped.</summary>
     public static uint MapGeneric(uint m)
     {
         if ((m & GenericRead) != 0) m |= FileGenericRead;
@@ -134,7 +137,9 @@ public static class WindowsAccess
             if ((e.Flags & AceFlags.InheritOnly) != 0) continue;
             var applies = id.Sids.Contains(e.PrincipalId) || (e.PrincipalId == WellKnown.OwnerRights && ownerMatch);
             if (!applies) continue;
-            var mask = FileRights.MapGeneric(e.Bits) & want;
+            // Windows' access check does not map GENERIC_* bits in an ACE (MS-DTYP 2.4.3): they only mean something
+            // when the ACE is inherited, and inheritance maps them. On an ACE that applies here they grant nothing.
+            var mask = e.Bits & ~FileRights.GenericBits & want;
             if (e.Kind == EntryKind.Deny)
             {
                 var d = mask & ~ev.Granted & ~ev.Denied;

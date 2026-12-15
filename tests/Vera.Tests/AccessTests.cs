@@ -193,10 +193,13 @@ public static class WindowsAccessTests
     }
 
     [Test]
-    public static void Generic_all_maps_to_full_control()
+    public static void Generic_rights_on_an_applying_ace_grant_nothing()
     {
-        var d = Scan((@"C:\", "O:BAD:(A;;FA;;;BA)"), (@"C:\P", $"O:BAD:(A;;GA;;;{John})"));
-        Assert.True(WindowsAccess.Evaluate(d, John, @"C:\P", false).Allowed(Right.TakeOwnership));
+        // Windows maps GENERIC_ALL only when an ACE is inherited; on the object itself the bit is ignored (MS-DTYP 2.4.3).
+        // Found by the Authz oracle on Windows CI.
+        var d = Scan((@"C:\", "O:BAD:(A;;FA;;;BA)"), (@"C:\P", $"O:BAD:(A;;GA;;;{John})"), (@"C:\Q", $"O:BAD:(A;;GA;;;{John})(A;;FA;;;{John})"));
+        Assert.False(WindowsAccess.Evaluate(d, John, @"C:\P", false).Allowed(Right.Read), "GA alone grants nothing");
+        Assert.True(WindowsAccess.Evaluate(d, John, @"C:\Q", false).Allowed(Right.TakeOwnership), "specific rights still apply");
     }
 
     [Test]

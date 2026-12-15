@@ -58,6 +58,7 @@ public static class LinuxParserTests
     [Test]
     public static void Authorized_keys_fingerprint_matches_ssh_keygen()
     {
+        if (OperatingSystem.IsWindows()) throw new SkipException("compares with ssh-keygen through bash");
         const string key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHZlcmEtbGFiLW9sZHRlbXAta2V5LWZvci1kZW1vLTAx oldtemp@laptop";
         var parsed = Parsers.ParseAuthorizedKeys($"# comment\nfrom=\"10.0.0.0/8\",no-pty {key}\n{key}\n");
         Assert.Equal(2, parsed.Count);

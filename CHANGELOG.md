@@ -30,6 +30,8 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reports, demo and desktop app use the minimal design: IBM Plex, black, grey and one blue; red and amber only for warnings.
 
 ### Fixed
+- Windows access: GENERIC_* bits on an ACE that applies to the object no longer grant anything, matching Windows (which maps them only on inheritance). Found by the Authz oracle on Windows CI.
+- The SSH key fingerprint test is skipped on Windows, where it cannot call ssh-keygen through bash.
 - Demo: long account names and long readiness details no longer wrap a few letters per line.
 - The VERA mark and app icon were still in the old green; they now use the brand blue, and the mark adapts to dark mode.
 - Path questions never fall back to the root folder.
