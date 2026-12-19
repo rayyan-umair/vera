@@ -405,14 +405,16 @@ public static class SetupTests
         foreach (var (rule, path) in new[]
         {
             ("R01", "/usr/local/bin"), ("R03", "/usr/local/bin"), ("R06", "/home/eli"), ("R06", "/home/svc-backup"), ("R06", "/opt/tools"),
-            ("R10", "/home/runner"), ("R17", "/etc/sudoers.d/90-cloud-init-users:4"), ("R17", "/etc/sudoers.d/runner:1"), ("R18", "/home/packer/.ssh/authorized_keys")
+            ("R10", "/home/runner"), ("R17", "/etc/sudoers.d/90-cloud-init-users:4"), ("R17", "/etc/sudoers.d/runner:1"), ("R18", "/home/packer/.ssh/authorized_keys"),
+            // run #18, after the folder-level entries: files inside /usr/local/bin, and the image's ubuntu account
+            ("R01", "/usr/local/bin/helm"), ("R01", "/usr/local/bin/cmake-gui"), ("R18", "/home/ubuntu/.ssh/authorized_keys")
         })
             Assert.True(b.Covers(rule, Platform.Linux, path, "runner"), $"{rule} {path} is covered");
         // and it hides none of the seeded lab problems
         foreach (var (rule, path) in new[]
         {
             ("R01", "/opt/tools/bin"), ("R03", "/opt/tools/bin"), ("R06", "/srv/hr"), ("R10", "/srv/finance/reports"), ("R17", "/etc/sudoers.d/50-contractors:1"),
-            ("R18", "/root/.ssh/authorized_keys"), ("R15", "/usr/local/bin/backup-helper"), ("R16", "/usr/local/bin/py3")
+            ("R18", "/root/.ssh/authorized_keys"), ("R18", "/home/oldtemp/.ssh/authorized_keys"), ("R15", "/usr/local/bin/backup-helper"), ("R16", "/usr/local/bin/py3")
         })
             Assert.False(b.Covers(rule, Platform.Linux, path), $"{rule} {path} stays visible");
     }
