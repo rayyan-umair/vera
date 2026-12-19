@@ -128,7 +128,9 @@ public static class LinuxLabTests
         var ctx = new RuleContext
         {
             D = d, Cls = new ClassificationResolver(tags, d.Host.Id, Platform.Linux), Cfg = RulesConfig.Load(WindowsLabRuleTests.Root("config/rules.json")),
-            Baseline = Baseline.Load(WindowsLabRuleTests.Root("config/baseline.linux.json"), WindowsLabRuleTests.Root("lab/linux/baseline.build-vm.json"))
+            Baseline = Baseline.Load(WindowsLabRuleTests.Root("config/baseline.linux.json"), WindowsLabRuleTests.Root("lab/linux/baseline.build-vm.json"),
+                // on GitHub's runner, its image's own setup is known and accepted, as an organisation would baseline a build server
+                Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" ? WindowsLabRuleTests.Root("lab/linux/baseline.github-runner.json") : null)
         };
         return RuleEngine.Run(ctx);
     }

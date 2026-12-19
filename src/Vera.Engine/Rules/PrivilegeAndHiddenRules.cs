@@ -133,7 +133,8 @@ public sealed class R18SshKeys : Rule
     public override IEnumerable<Observation> Evaluate(RuleContext c)
     {
         var byFp = c.D.SshKeys.GroupBy(k => k.Fingerprint).Where(g => g.Select(k => k.AccountId).Distinct().Count() > 1).ToDictionary(g => g.Key, g => g.Select(k => k.AccountId).Distinct().ToList());
-        foreach (var g in c.D.SshKeys.GroupBy(k => k.AccountId))
+        // a baselined authorized_keys file is known and accepted; the rest of the account's keys are still checked
+        foreach (var g in c.D.SshKeys.Where(k => !c.InBaseline(Id, k.File)).GroupBy(k => k.AccountId))
         {
             var acct = c.D.Principal(g.Key);
             var reasons = new List<string>();

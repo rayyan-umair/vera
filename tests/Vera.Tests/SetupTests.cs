@@ -396,4 +396,24 @@ public static class SetupTests
         }
         finally { Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", null); }
     }
+
+    [Test]
+    public static void Github_runner_baseline_covers_the_runner_and_nothing_in_the_lab()
+    {
+        // what CI reported on GitHub's Ubuntu runner (run #16): the image's own setup, not the lab
+        var b = Baseline.Load(WindowsLabRuleTests.Root("lab/linux/baseline.github-runner.json"));
+        foreach (var (rule, path) in new[]
+        {
+            ("R01", "/usr/local/bin"), ("R03", "/usr/local/bin"), ("R06", "/home/eli"), ("R06", "/home/svc-backup"), ("R06", "/opt/tools"),
+            ("R10", "/home/runner"), ("R17", "/etc/sudoers.d/90-cloud-init-users:4"), ("R17", "/etc/sudoers.d/runner:1"), ("R18", "/home/packer/.ssh/authorized_keys")
+        })
+            Assert.True(b.Covers(rule, Platform.Linux, path, "runner"), $"{rule} {path} is covered");
+        // and it hides none of the seeded lab problems
+        foreach (var (rule, path) in new[]
+        {
+            ("R01", "/opt/tools/bin"), ("R03", "/opt/tools/bin"), ("R06", "/srv/hr"), ("R10", "/srv/finance/reports"), ("R17", "/etc/sudoers.d/50-contractors:1"),
+            ("R18", "/root/.ssh/authorized_keys"), ("R15", "/usr/local/bin/backup-helper"), ("R16", "/usr/local/bin/py3")
+        })
+            Assert.False(b.Covers(rule, Platform.Linux, path), $"{rule} {path} stays visible");
+    }
 }
