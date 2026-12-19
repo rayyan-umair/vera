@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with: { dotnet-version: '10.0.x' }
       - run: sudo apt-get update && sudo apt-get install -y acl libcap2-bin openssh-client
       - run: sudo bash lab/linux/seed-lab.sh
@@ -59,7 +59,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with: { dotnet-version: '10.0.x' }
       - run: dotnet build tests/Vera.Tests -c Release
       - run: dotnet run --project tests/Vera.Tests -c Release --no-build
