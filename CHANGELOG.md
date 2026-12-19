@@ -32,7 +32,7 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - SSH key findings (R18) now respect baselines, like the other rules.
-- On GitHub's runner, the Linux lab tests load `lab/linux/baseline.github-runner.json`: the runner image's own setup (a world-writable `/usr/local/bin`, password-less sudo for its accounts, default ACLs under `/home` and `/opt`, the image builder's SSH keys) is accepted, as an organisation would baseline a build server. A test checks it hides none of the lab's seeded problems.
+- On GitHub's runner, the Linux lab tests load `lab/linux/baseline.github-runner.json`: the runner image's own setup (a world-writable `/usr/local/bin` and the tools in it, password-less sudo for its accounts, default ACLs under `/home` and `/opt`, SSH keys of the image's own accounts) is accepted, as an organisation would baseline a build server. A test checks it hides none of the lab's seeded problems.
 - Linux lab tests scan only the folders the lab seeds. Whole `/opt` and `/usr/local` hold millions of files on a GitHub runner, which made CI take many minutes.
 - Desktop app: the theme styled a DataGrid control the app does not use or reference, which stopped the build on Windows.
 - Windows access: GENERIC_* bits on an ACE that applies to the object no longer grant anything, matching Windows (which maps them only on inheritance). Found by the Authz oracle on Windows CI.
