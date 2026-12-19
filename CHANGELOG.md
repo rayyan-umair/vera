@@ -30,11 +30,15 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reports, demo and desktop app use the minimal design: IBM Plex, black, grey and one blue; red and amber only for warnings.
 
 ### Fixed
+- Desktop app: the theme styled a DataGrid control the app does not use or reference, which stopped the build on Windows.
 - Windows access: GENERIC_* bits on an ACE that applies to the object no longer grant anything, matching Windows (which maps them only on inheritance). Found by the Authz oracle on Windows CI.
 - The SSH key fingerprint test is skipped on Windows, where it cannot call ssh-keygen through bash.
 - Demo: long account names and long readiness details no longer wrap a few letters per line.
 - The VERA mark and app icon were still in the old green; they now use the brand blue, and the mark adapts to dark mode.
 - Path questions never fall back to the root folder.
+
+### Security
+- Desktop app: Tmds.DBus.Protocol pinned to 0.21.3 (CVE-2026-39959, GHSA-xrw6-gwf8-vvr9). It came in through Avalonia at 0.20.0 and is used only on Linux desktops.
 
 ## [0.3.0] - 2026-12-11
 
