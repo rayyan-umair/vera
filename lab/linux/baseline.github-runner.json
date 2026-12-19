@@ -1,0 +1,14 @@
+{
+  "_comment": "Entries for GitHub's hosted Ubuntu runner, where CI runs the Linux lab tests. Real findings about the runner image's own setup, not part of the lab. Loaded by the tests only when GITHUB_ACTIONS=true. Never use this file on a real host.",
+  "entries": [
+    { "rule": "R01", "platform": "Linux", "path": "/usr/local/bin", "reason": "Runner image: anyone can write /usr/local/bin, so jobs can install tools" },
+    { "rule": "R03", "platform": "Linux", "path": "/usr/local/bin", "reason": "Runner image: the same folder is on every PATH" },
+    { "rule": "R06", "platform": "Linux", "path": "/home/**", "reason": "Runner image: folders created under /home inherit a named-user entry from the image's default ACL" },
+    { "rule": "R06", "platform": "Linux", "path": "/opt/tools", "reason": "Runner image: folders created under /opt inherit a named-user entry from the image's default ACL" },
+    { "rule": "R06", "platform": "Linux", "path": "/opt/tools/**", "reason": "Runner image: as above, below /opt/tools" },
+    { "rule": "R10", "platform": "Linux", "path": "/home/runner", "reason": "Runner image: the runner account's home folder" },
+    { "rule": "R17", "platform": "Linux", "path": "/etc/sudoers.d/runner:*", "reason": "Runner image: password-less sudo for the runner account" },
+    { "rule": "R17", "platform": "Linux", "path": "/etc/sudoers.d/90-cloud-init-users:*", "reason": "Runner image: password-less sudo written by cloud-init" },
+    { "rule": "R18", "platform": "Linux", "path": "/**/packer/.ssh/*", "reason": "Runner image: SSH keys of the account the image was built with" }
+  ]
+}
