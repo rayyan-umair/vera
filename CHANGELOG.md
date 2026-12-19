@@ -22,6 +22,7 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Windows administrator groups in policy can be given by name, not only by SID.
 - README in the house style, with screenshots of the demo; status, measurements and limits moved to `docs/STATUS.md`.
 - `.editorconfig`, enforced in CI, and a contributing guide.
+- Dependabot groups all Avalonia packages into one pull request and all GitHub Actions into another, and leaves Avalonia major versions to a deliberate upgrade.
 - GitHub workflows for CI and releases, Dependabot, security policy.
 
 ### Changed
@@ -30,6 +31,7 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reports, demo and desktop app use the minimal design: IBM Plex, black, grey and one blue; red and amber only for warnings.
 
 ### Fixed
+- Linux lab tests scan only the folders the lab seeds. Whole `/opt` and `/usr/local` hold millions of files on a GitHub runner, which made CI take many minutes.
 - Desktop app: the theme styled a DataGrid control the app does not use or reference, which stopped the build on Windows.
 - Windows access: GENERIC_* bits on an ACE that applies to the object no longer grant anything, matching Windows (which maps them only on inheritance). Found by the Authz oracle on Windows CI.
 - The SSH key fingerprint test is skipped on Windows, where it cannot call ssh-keygen through bash.
