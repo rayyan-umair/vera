@@ -21,7 +21,7 @@ strip() { sed -r 's/\x1b\[[0-9;]*m//g'; }
 rec() { local name=$1; shift; { echo "\$ vera ${*}"; NO_COLOR=1 $VERA "$@" 2>&1 | strip; } | tee "$T/$name.txt" | sed -n '1,400p' >/dev/null; }
 id_of() { NO_COLOR=1 $VERA findings $C --status all --json | python3 -c "import json,sys; r=[f for f in json.load(sys.stdin) if f['ruleId']=='$1' and f['targetKey'].lower()==sys.argv[1].lower()]; print(r[0]['id'] if r else '')" "$2"; }
 
-echo "== seed"; lab/linux/seed-lab.sh
+echo "== seed"; bash lab/linux/seed-lab.sh
 NOW1=$(date -u +%FT%TZ)
 echo "== pass 1"
 rec collect-pass1 collect "${SCAN[@]}" --label "Linux lab, pass 1" --out "$OUT/bundles/lx-pass1.vbundle"
@@ -33,7 +33,7 @@ $VERA lab import-windows-fixture $C --pass 1
 $VERA review $C --host WIN-LAB-01 --path 'C:\Lab\Finance\Audit' --all --decision keep --reviewer "Priya Shah (Internal Audit)" --comment "Audit workpapers: access confirmed"
 $VERA analyze $C --host WIN-LAB-01
 
-echo "== real activity (auditd)"; lab/linux/activity.sh
+echo "== real activity (auditd)"; bash lab/linux/activity.sh
 
 echo "== owners plan"
 H=$(hostname)
@@ -59,7 +59,7 @@ $VERA review $C --host "$H" --path /srv/finance/payroll --principal john --decis
 $VERA review $C --host "$H" --path /srv/finance/payroll --principal oldtemp --decision remove --reviewer "Dana Ruiz (Payroll owner)" --comment "Left the company in 2025"
 W10=$(plan R02 'C:\Lab\Board' "Windows Infrastructure" 2026-12-31 "Priya Shah")
 
-echo "== fixes applied (and one fix that was not)"; lab/linux/fix-lab.sh
+echo "== fixes applied (and one fix that was not)"; bash lab/linux/fix-lab.sh
 for id in $L1 $L2 $L3 $L4 $L5 $L6 $L7 $W1 $W2 $W3 $W4 $W5 $W6 $W7 $W8 $W9; do $VERA remediated "$id" $C --actor "it-amir" --note "Fix applied per VERA recommendation" >/dev/null; done
 
 echo "== pass 2"

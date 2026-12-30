@@ -124,7 +124,7 @@ public static class LinuxLabTests
 
     private static ScanData Collect()
     {
-        var exclude = new List<string> { "/home/claude/**", "/home/runner/**", "/tmp/vera-oracle-*/**", "/tmp/vera-oracle-*" };
+        var exclude = new List<string> { "/home/claude/**", "/home/runner/**", "/tmp/vera-oracle-*/**", "/tmp/vera-oracle-*", "/tmp/vera-tests-*/**", "/tmp/vera-tests-*" };
         if (Invoker is not null) { exclude.Add(Invoker); exclude.Add(Invoker + "/**"); }
         return new LinuxCollector(new LinuxCollectOptions { Roots = Roots.ToList(), Include = new() { "/dev/shm" }, CollectTimeline = false, Exclude = exclude }).Collect();
     }
@@ -182,9 +182,9 @@ public static class LinuxLabTests
         var roots = string.Join(" ", Roots.Append("/dev/shm"));
         var checks = new (string id, string cmd)[]
         {
-            ("setuid", $"find {roots} -xdev -path /home/claude -prune -o -path /home/runner -prune -o -path '/tmp/vera-oracle-*' -prune -o{(Invoker is null ? "" : $" -path {Invoker} -prune -o")} -type f -perm /6000 -print"),
-            ("world-writable", $"find {roots} -xdev -path /home/claude -prune -o -path /home/runner -prune -o -path '/tmp/vera-oracle-*' -prune -o{(Invoker is null ? "" : $" -path {Invoker} -prune -o")} \\( -type f -perm -0002 -o -type d -perm -0003 ! -perm -1000 \\) -print"),
-            ("unowned", $"find {roots} -xdev -path /home/claude -prune -o -path /home/runner -prune -o -path '/tmp/vera-oracle-*' -prune -o{(Invoker is null ? "" : $" -path {Invoker} -prune -o")} \\( -nouser -o -nogroup \\) -print"),
+            ("setuid", $"find {roots} -xdev -path /home/claude -prune -o -path /home/runner -prune -o -path '/tmp/vera-oracle-*' -prune -o -path '/tmp/vera-tests-*' -prune -o{(Invoker is null ? "" : $" -path {Invoker} -prune -o")} -type f -perm /6000 -print"),
+            ("world-writable", $"find {roots} -xdev -path /home/claude -prune -o -path /home/runner -prune -o -path '/tmp/vera-oracle-*' -prune -o -path '/tmp/vera-tests-*' -prune -o{(Invoker is null ? "" : $" -path {Invoker} -prune -o")} \\( -type f -perm -0002 -o -type d -perm -0003 ! -perm -1000 \\) -print"),
+            ("unowned", $"find {roots} -xdev -path /home/claude -prune -o -path /home/runner -prune -o -path '/tmp/vera-oracle-*' -prune -o -path '/tmp/vera-tests-*' -prune -o{(Invoker is null ? "" : $" -path {Invoker} -prune -o")} \\( -nouser -o -nogroup \\) -print"),
             ("capabilities", $"getcap -r {roots} 2>/dev/null | grep -Ev '^/home/(claude|runner{(Invoker is null ? "" : "|" + Invoker[6..])})/' | cut -d' ' -f1"),
             ("hidden-in-temp", "find /tmp /var/tmp /dev/shm /srv -mindepth 1 -name '.*' 2>/dev/null"),
         };
@@ -201,21 +201,24 @@ public static class LinuxLabTests
     public static void A_non_root_scan_cannot_verify_what_it_could_not_read()
     {
         var copy = Path.Combine("/tmp", $"vera-tests-{Guid.NewGuid():N}");
-        Sh.Run($"cp -r '{AppContext.BaseDirectory}' '{copy}' && chmod -R a+rX '{copy}'");
-        var bin = Path.Combine(copy, "Vera.Tests.dll");
-        var outp = Path.Combine(copy, "out.json");
-        Sh.Run($"chmod 777 '{copy}'");
-        // collect as sarah through a tiny helper mode of this test binary
-        var (code, o) = Sh.Run($"runuser -u sarah -- dotnet '{bin}' --collect-as-user '{outp}' 2>&1");
-        if (code != 0 && !File.Exists(outp)) throw new SkipException("could not run as sarah: " + o.Split('\n').FirstOrDefault());
-        Assert.True(File.Exists(outp), o);
-        var d = Json.Read<ScanData>(File.ReadAllText(outp));
-        d.Reindex();
-        Assert.False(d.Scan.Elevated);
-        Assert.True(d.IsErrorAt("/srv/finance/payroll"), "payroll unreadable to sarah");
-        var reg = new FindingRegister();
-        var f = new Finding { Id = "F-1", Fingerprint = "x", HostId = d.Host.Id, RuleId = "R13", TargetType = TargetType.Object, TargetKey = "/srv/finance/payroll", Status = FindingStatus.Remediated };
-        Assert.True(FindingRegister.WhyNotVerifiable(d, f, new RuleEngine.Result()) is not null, "must not verify");
-        Sh.Run($"rm -rf '{copy}'");
+        try
+        {
+            Sh.Run($"cp -r '{AppContext.BaseDirectory}' '{copy}' && chmod -R a+rX '{copy}'");
+            var bin = Path.Combine(copy, "Vera.Tests.dll");
+            var outp = Path.Combine(copy, "out.json");
+            Sh.Run($"chmod 777 '{copy}'");
+            // collect as sarah through a tiny helper mode of this test binary
+            var (code, o) = Sh.Run($"runuser -u sarah -- dotnet '{bin}' --collect-as-user '{outp}' 2>&1");
+            if (code != 0 && !File.Exists(outp)) throw new SkipException("could not run as sarah: " + o.Split('\n').FirstOrDefault());
+            Assert.True(File.Exists(outp), o);
+            var d = Json.Read<ScanData>(File.ReadAllText(outp));
+            d.Reindex();
+            Assert.False(d.Scan.Elevated);
+            Assert.True(d.IsErrorAt("/srv/finance/payroll"), "payroll unreadable to sarah");
+            var reg = new FindingRegister();
+            var f = new Finding { Id = "F-1", Fingerprint = "x", HostId = d.Host.Id, RuleId = "R13", TargetType = TargetType.Object, TargetKey = "/srv/finance/payroll", Status = FindingStatus.Remediated };
+            Assert.True(FindingRegister.WhyNotVerifiable(d, f, new RuleEngine.Result()) is not null, "must not verify");
+        }
+        finally { Sh.Run($"rm -rf '{copy}'"); }   // also when skipped or failed: the copy is world-writable
     }
 }

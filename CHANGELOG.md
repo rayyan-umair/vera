@@ -31,6 +31,7 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reports, demo and desktop app use the minimal design: IBM Plex, black, grey and one blue; red and amber only for warnings.
 
 ### Fixed
+- The test that scans as an ordinary user always deletes its world-writable copy in `/tmp`, also when it is skipped or fails; the Linux lab test ignores leftovers from interrupted runs (`/tmp/vera-tests-*`).
 - The Linux lab tests skip without root (like the kernel oracle): `build.sh` runs the tests as the signed-in user, who cannot read the lab's root-only folders, so the build stopped on a failure that only meant "not root". When the lab is in its fixed state (after `run-demo.sh`), the failure says to seed it again.
 - Desktop app, dark mode: primary buttons ("Open setup", "Ask") had white text on a light grey button; the text now takes the theme's paper colour.
 - Desktop app on Linux without a screen (over SSH): a plain message pointing to the command-line program, instead of an X11 crash.
