@@ -11,7 +11,8 @@ OUT=${OUT:-demo}
 DB="$OUT/vera.db"
 C="--db $DB --config config"
 BASE="--baseline lab/linux/baseline.build-vm.json"
-SCAN=(--root / --include /dev/shm --exclude '/home/claude/**' --exclude '/root/.nuget/**' --exclude '/root/.dotnet/**')
+SCAN=(--root / --include /dev/shm --exclude '/home/claude/**' --exclude '/root/.nuget/**' --exclude '/root/.dotnet/**'
+      --exclude '/tmp/vera-oracle-*' --exclude '/tmp/vera-oracle-*/**' --exclude '/tmp/vera-tests-*' --exclude '/tmp/vera-tests-*/**')   # test leftovers
 # the home folder of whoever ran sudo holds this clone and its build output: the lab seeds nothing there
 [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]] && SCAN+=(--exclude "/home/$SUDO_USER" --exclude "/home/$SUDO_USER/**")
 T="$OUT/transcripts"
