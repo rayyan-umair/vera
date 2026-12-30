@@ -58,6 +58,8 @@ public static class Program
                 var req = m.GetCustomAttribute<TestAttribute>()!.Requires;
                 if (req == "linux-root" && !(OperatingSystem.IsLinux() && Environment.UserName == "root")) throw new SkipException("needs root on Linux");
                 if (req == "windows" && !OperatingSystem.IsWindows()) throw new SkipException("needs Windows");
+                // the lab seeds root-only folders, sudoers and audit rules: a normal user's scan cannot see what it checks
+                if (req == "lab" && !(OperatingSystem.IsLinux() && Environment.UserName == "root")) throw new SkipException("needs root on Linux and the seeded lab");
                 if (req == "lab" && !File.Exists("/srv/vera-lab-classification.csv")) throw new SkipException("needs the Linux lab (lab/linux/seed-lab.sh)");
                 var r = m.Invoke(null, null);
                 if (r is Task task) task.GetAwaiter().GetResult();

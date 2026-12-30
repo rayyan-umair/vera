@@ -157,7 +157,8 @@ public static class LinuxLabTests
             "R05 /srv/finance/payroll", "R05 /srv/finance/audit", "R05 /srv/board", "R06 /srv/hr", "R07 /srv/hr", "R09 /srv/finance/budget", "R10 /srv/finance/reports",
             "R11 host", "R12 oldtemp", "R13 /srv/finance/payroll", "R14 host", "R15 /usr/local/bin/backup-helper", "R16 /usr/local/bin/py3",
             "R17 /etc/sudoers.d/50-contractors:1", "R18 root", "R19 /tmp/.cache-x/...", "R19 /dev/shm/.k", "R20 host", "R21 /etc/vera-test.conf", "R23 /home/sarah"
-        }, got.Select(g => g.Replace(" " + mike, "")), "Linux lab findings");
+        }, got.Select(g => g.Replace(" " + mike, "")),
+            "Linux lab findings" + (got.Contains("R01 /srv/shared") ? "" : " (the lab looks fixed: run-demo.sh and fix-lab.sh apply fixes; run sudo bash lab/linux/seed-lab.sh first)"));
         Assert.Equal(200, r.Observations.Single(o => o.RuleId == "R01" && o.TargetKey == "/srv/shared").AffectedCount);
         Assert.True(r.Observations.Single(o => o.RuleId == "R01" && o.TargetKey == "/srv/shared").NetworkExposed, "Samba guest share → +1");
     }
