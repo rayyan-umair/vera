@@ -25,6 +25,8 @@ public sealed class AskIntent
     public bool Network { get; set; }
     public string? FindingId { get; set; }
     public string? QueryId { get; set; }
+    /// <summary>Only what is new since the previous scan ("new hidden files").</summary>
+    public bool NewOnly { get; set; }
     public string? Rating { get; set; }
     public string? Status { get; set; }
     /// <summary>When nothing matched: what was not found, said plainly.</summary>
@@ -170,6 +172,8 @@ public static class Ask
         s = Regex.Replace(s, @"\s+", " ");
         s = Regex.Replace(s, @"^(hey|hi|ok|okay|so|vera|please)[, ]+", "");
         s = Regex.Replace(s, @"^(tell me|show me|i want to know|i'd like to know|find out|check)\s+(if|whether)\s+", "can ");
+        // "why can john write payroll": the access answer carries the reasoning, so ask it as "can john write payroll"
+        s = Regex.Replace(s, @"^(explain\s+)?(why|how come|how)\s+(?=(can|could|does|do|is|are|has|have)\s)", "");
         return s.Trim();
     }
 
@@ -240,7 +244,7 @@ public static class Ask
                       : Regex.IsMatch(q, @"\b(planned|in progress)\b") ? "planned" : "open";
             return it;
         }
-        if (BestQuery(c, q) is { } qd) { it.Kind = AskKind.Discover; it.QueryId = qd; return it; }
+        if (BestQuery(c, q, it) is { } qd) { it.Kind = AskKind.Discover; it.QueryId = qd; return it; }
 
         // a bare name: an account or a path
         var about = RxAbout.Match(q) is { Success: true } am ? am.Groups["x"].Value : q;
@@ -420,28 +424,34 @@ public static class Ask
         return s;
     }
 
-    private static string? BestQuery(AskContext c, string q)
+    /// <summary>Phrases → discovery queries, by the ids in config/discovery-queries.json; the first id that runs on this platform wins.</summary>
+    public static readonly (string pattern, string[] ids)[] QueryMap =
     {
-        var map = new (string pattern, string id)[]
-        {
-            (@"\bnew\b.*\bhidden\b|\bhidden\b.*\bnew\b|\bnew since\b", "new-hidden"),
-            (@"\bhidden\b.*\b(tmp|temp|shm|shared|temporary)\b|\b(tmp|temp)\b.*\bhidden\b", "hidden-in-temp"),
-            (@"\bhidden\b", "hidden-anywhere"),
-            (@"\b(odd|weird|strange|suspicious|unusual) (file ?)?names?\b|\bdots?\b|\.\.\.", "odd-names"),
-            (@"\bsetuid\b|\bsuid\b|\bsetgid\b|\bsgid\b", "setuid"),
-            (@"\bcapabilit", "file-capabilities"),
-            (@"\b(executables?|binaries|programs?|elf)\b.*\b(writable|tmp|temp|dropped)\b|\bdropped\b", "exec-in-writable"),
-            (@"\bworld[- ]?writable\b|\bwritable by (anyone|everyone)\b|\banyone can write\b|\bwritable\b", "world-writable"),
-            (@"\b(no|without|unknown|missing|orphan(ed)?) owners?\b|\borphan", "no-owner"),
-            (@"\bimmutable\b", "immutable"),
-            (@"\bstreams?\b|\bads\b|alternate data", "ads"),
-            (@"\bstartup\b|\bpersistence\b|\bcron\b|\bautoruns?\b|\bsystemd\b", "persistence"),
-            (@"\bkeys?\b.*\b(ssh|authorized)\b|\bauthorized[_ ]keys\b|\bssh keys?\b", "ssh-keys"),
-            (@"\b(large|big|huge)\b", "large-files"),
-        };
+        (@"\bhidden\b.*\b(tmp|temp|shm|shared|temporary)\b|\b(tmp|temp)\b.*\bhidden\b", new[] { "hidden-in-temp", "hidden-windows" }),
+        (@"\b(large|big|huge)\b", new[] { "large-hidden" }),
+        (@"\bhidden\b", new[] { "hidden-windows", "hidden-in-temp" }),
+        (@"\b(odd|weird|strange|suspicious|unusual) (file ?)?names?\b|\bdots?\b|\.\.\.", new[] { "odd-names" }),
+        (@"\bsetuid\b|\bsuid\b|\bsetgid\b|\bsgid\b", new[] { "setuid" }),
+        (@"\bcapabilit", new[] { "capabilities" }),
+        (@"\b(executables?|binaries|programs?|elf|exe)\b.*\b(writable|tmp|temp|dropped)\b|\bdropped\b", new[] { "exec-in-writable" }),
+        (@"\bworld[- ]?writable\b|\bwritable by (anyone|everyone)\b|\banyone can write\b|\bwritable\b", new[] { "world-writable", "exec-in-writable" }),
+        (@"\b(no|without|unknown|missing|orphan(ed)?) owners?\b|\borphan|\bunowned\b", new[] { "unowned" }),
+        (@"\bimmutable\b|\bappend[- ]only\b", new[] { "immutable" }),
+        (@"\bstreams?\b|\bads\b|alternate data", new[] { "streams" }),
+        (@"\bunpackaged\b|\bnot (from|in) (a )?package", new[] { "unpackaged-system" }),
+        (@"\b(recent(ly)?|latest)\b.*\bsystem\b|\bsystem (files? )?changes?\b", new[] { "recent-system-changes" }),
+        (@"\bkeys?\b.*\b(ssh|authorized)\b|\bauthorized[_ ]keys\b|\bssh keys?\b", new[] { "ssh-keys" }),
+    };
+
+    private static string? BestQuery(AskContext c, string q, AskIntent? it = null)
+    {
         var available = c.Queries.Where(x => x.RunsOn(c.D.Platform)).ToDictionary(x => x.Id);
-        foreach (var (p, id) in map)
-            if (Regex.IsMatch(q, p) && available.ContainsKey(id)) return id;
+        foreach (var (p, ids) in QueryMap)
+            if (Regex.IsMatch(q, p) && ids.FirstOrDefault(available.ContainsKey) is { } id)
+            {
+                if (it is not null) it.NewOnly = Regex.IsMatch(q, @"\bnew\b|\bsince\b|\bappeared\b");
+                return id;
+            }
         // word overlap with the query library as a last resort
         var words = Words(q).Where(w => w.Length > 3).ToArray();
         if (words.Length == 0) return null;
@@ -686,7 +696,7 @@ public static class Ask
             Headline = $"{accounts} {(accounts == 1 ? "account" : "accounts")}{(rows.Count > accounts ? $" and {rows.Count - accounts} SSH {(rows.Count - accounts == 1 ? "key" : "keys")}" : "")} can act as {(c.D.Platform == Platform.Linux ? "root" : "an administrator")} on {c.D.Host.Name}.",
             Blocks = { new AskBlock { Title = "Privileged access", Columns = new() { "Who", "How" }, Rows = rows } }
         };
-        a.FindingIds.AddRange(c.Register.Findings.Where(f => f.HostId == c.D.Host.Id && f.RuleId is "R11" or "R12" or "R17" or "R18" && f.Status is not (FindingStatus.Verified or FindingStatus.Closed)).Select(f => f.Id));
+        a.FindingIds.AddRange(c.Register.Findings.Where(f => f.HostId == c.D.Host.Id && f.RuleId is "R11" or "R12" or "R17" or "R18" && FindingRegister.IsOpen(f)).Select(f => f.Id));
         var pickRow = rows.FirstOrDefault(r => r[0] != "root" && !r[0].StartsWith("SSH key") && r[1].Contains("UID 0")) ?? rows.FirstOrDefault(r => r[0] != "root" && !r[0].StartsWith("SSH key"));
         if (pickRow is { } x) a.FollowUps.Add($"tell me about {x[0]}");
         a.FollowUps.Add("critical findings");
@@ -716,11 +726,11 @@ public static class Ask
         var reg = c.Register;
         bool StatusOk(Finding f) => it.Status switch
         {
-            "verified" => f.Status is FindingStatus.Verified or FindingStatus.Closed,
+            "verified" => reg.WasVerified(f),
             "failed" => f.Status == FindingStatus.VerificationFailed,
             "accepted" => f.Status == FindingStatus.RiskAccepted,
             "planned" => f.Status == FindingStatus.RemediationPlanned,
-            _ => f.Status is not (FindingStatus.Verified or FindingStatus.Closed or FindingStatus.RiskAccepted)
+            _ => FindingRegister.IsOpen(f)
         };
         var list = reg.Findings.Where(f => f.HostId == c.D.Host.Id && StatusOk(f))
             .Select(f => (f, i: reg.Latest(f.Id)))
@@ -789,7 +799,7 @@ public static class Ask
     private static AskAnswer Discover(AskContext c, AskIntent it)
     {
         var q = c.Queries.First(x => x.Id == it.QueryId);
-        var res = new DiscoveryEngine(c.D, c.Cls, c.Cfg, q.Id == "new-hidden" ? c.Previous : null).Run(q, 200);
+        var res = new DiscoveryEngine(c.D, c.Cls, c.Cfg, it.NewOnly ? c.Previous : null).Run(q, 200);
         var a = new AskAnswer
         {
             Understood = $"Run the “{q.Name}” query on {c.D.Host.Name}.",

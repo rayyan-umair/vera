@@ -19,7 +19,10 @@ public sealed class App : Application
                      ?? (Vera.Setup.VeraSettings.TryFind(null)?.Storage.Database is { Length: > 0 } s ? s : null)
                      ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VERA", "vera.db");
             Directory.CreateDirectory(Path.GetDirectoryName(db)!);
-            desktop.MainWindow = new MainWindow { DataContext = new ShellViewModel(db) };
+            ShellViewModel vm;
+            try { vm = new ShellViewModel(db); }
+            catch (Exception ex) { AppErrors.Log(ex, $"opening {db}"); throw; }
+            desktop.MainWindow = new MainWindow { DataContext = vm };
         }
         base.OnFrameworkInitializationCompleted();
     }
@@ -28,6 +31,12 @@ public sealed class App : Application
 public static class Program
 {
     [STAThread]
-    public static void Main(string[] args) =>
-        AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace().StartWithClassicDesktopLifetime(args);
+    public static void Main(string[] args)
+    {
+        // anything that still escapes is written down before the process ends
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) AppErrors.Log(ex, "unhandled"); };
+        TaskScheduler.UnobservedTaskException += (_, e) => { AppErrors.Log(e.Exception, "background task"); e.SetObserved(); };
+        try { AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace().StartWithClassicDesktopLifetime(args); }
+        catch (Exception ex) { AppErrors.Log(ex, "VERA desktop"); throw; }
+    }
 }

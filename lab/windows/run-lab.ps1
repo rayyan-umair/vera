@@ -16,8 +16,8 @@ param(
 $ErrorActionPreference = 'Stop'
 # VERA's piped output is UTF-8; without this Windows PowerShell decodes it with the old code page (✓ shows as √)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-# the lab is a fixed script: ignore any settings saved by vera setup on this VM
-$env:VERA_SETTINGS = 'none'
+# the lab is a fixed script: every vera call gets --settings none, so settings saved by vera setup on this VM are ignored.
+# (Not $env:VERA_SETTINGS: that would stay set in this PowerShell window and switch settings off for whatever runs next.)
 function Say($m) { Write-Host "== $m" -ForegroundColor Cyan }
 
 if (-not (Test-Path $Vera)) { throw "vera.exe not found at $Vera. Run .\build\build.ps1 first, or pass -Vera <path>." }
@@ -41,7 +41,7 @@ function V([string]$name) {
     $file = Join-Path $T "$name.txt"
     Set-Content -Path $file -Value "> vera $($rest -join ' ')"
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    & $Vera @rest --db $db --config $cfg 2>&1 | ForEach-Object { $line = "$_"; Write-Host $line; Add-Content -Path $file -Value $line }
+    & $Vera @rest --db $db --config $cfg --settings none 2>&1 | ForEach-Object { $line = "$_"; Write-Host $line; Add-Content -Path $file -Value $line }
     $code = $LASTEXITCODE
     Write-Host ("   ({0} took {1:N1} s)" -f $rest[0], $sw.Elapsed.TotalSeconds) -ForegroundColor DarkGray
     if ($code -ne 0) { throw "vera $($rest[0]) failed with exit code $code (see $file)" }
@@ -64,9 +64,9 @@ V scan-pass2 scan @roots --out (Join-Path $Out 'bundles\pass2.vbundle')
 V findings-pass2 findings --host $env:COMPUTERNAME --status all
 
 Say 'signed evidence pack'
-& $Vera keygen --out (Join-Path $Out 'vera-signing.pem') | Out-Null
+& $Vera keygen --out (Join-Path $Out 'vera-signing.pem') --settings none | Out-Null
 V report report --out (Join-Path $Out 'evidence') --sign (Join-Path $Out 'vera-signing.pem') --bundles (Join-Path $Out 'bundles') --org 'VERA Lab'
-& $Vera verify (Join-Path $Out 'evidence') --key (Join-Path $Out 'vera-signing.pub.pem')
+& $Vera verify (Join-Path $Out 'evidence') --key (Join-Path $Out 'vera-signing.pub.pem') --settings none
 
 $verified = (Select-String -Path (Join-Path $T 'findings-pass2.txt') -Pattern 'Verified' -AllMatches).Matches.Count
 Say "done: $verified verified findings. Database: $db"

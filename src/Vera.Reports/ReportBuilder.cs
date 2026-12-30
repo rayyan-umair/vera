@@ -47,14 +47,14 @@ public static class ReportBuilder
         r.Register.Findings.Select(f => new Row(f, r.Register.Latest(f.Id), r.Scans.FirstOrDefault(s => s.Host.Id == f.HostId)))
                            .OrderByDescending(x => x.I?.Score ?? 0).ThenBy(x => x.F.Id).ToList();
 
-    private static bool IsOpen(Finding f) => f.Status is not (FindingStatus.Verified or FindingStatus.Closed);
+    private static bool IsOpen(Finding f) => FindingRegister.IsOpen(f);
 
     public static string ExecutiveSummary(ReportInput r)
     {
         var rows = Rows(r);
         var open = rows.Where(x => IsOpen(x.F)).ToList();
-        int Count(Rating rt) => open.Count(x => x.I?.Rating == rt && x.F.Status != FindingStatus.RiskAccepted);
-        var verified = rows.Count(x => x.F.Status is FindingStatus.Verified or FindingStatus.Closed);
+        int Count(Rating rt) => open.Count(x => x.I?.Rating == rt);
+        var verified = rows.Count(x => r.Register.WasVerified(x.F));
         var sb = new StringBuilder();
         sb.Append($"<h1>Access assurance summary</h1><p class='lead'>{H(r.Organisation.Length > 0 ? r.Organisation + ": " : "")}{r.Scans.Count} host{(r.Scans.Count == 1 ? "" : "s")} scanned " +
                   $"({H(string.Join(", ", r.Scans.Select(s => $"{s.Host.Name}, {s.Platform}")))}). {open.Count} findings are open; {verified} have been verified fixed by re-scan.</p>");

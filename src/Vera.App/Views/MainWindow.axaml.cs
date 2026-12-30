@@ -13,6 +13,16 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         AvaloniaXamlLoader.Load(this);
+        // a screen smaller than the default size (a small VM console, a laptop at 150 %): open maximised instead of off-screen
+        Opened += (_, _) =>
+        {
+            try
+            {
+                if (Screens.Primary is { } sc && (Width > sc.WorkingArea.Width / sc.Scaling || Height > sc.WorkingArea.Height / sc.Scaling))
+                    WindowState = WindowState.Maximized;
+            }
+            catch (Exception ex) { AppErrors.Log(ex, "fitting the window to the screen"); }
+        };
         // Ctrl+K (Cmd+K on macOS) or "/" puts the cursor in the ask bar from anywhere
         AddHandler(KeyDownEvent, (_, e) =>
         {

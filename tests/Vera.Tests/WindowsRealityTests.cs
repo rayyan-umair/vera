@@ -39,6 +39,17 @@ public static class WindowsRealityTests
         Assert.True(o.Applied.NoLongerApplies.Contains(payroll), "reported as no longer applying");
         Assert.Equal(0, o.Applied.Verified.Count, "nothing on disk changed, so nothing is Verified");
         Assert.Contains("not a fix", payroll.LastNote ?? "");
+        Assert.False(reg.WasVerified(payroll), "closed as no longer applying is not a verified fix");
+        Assert.Equal(0, reg.Findings.Count(reg.WasVerified), "nothing counts as verified");
+
+        // a real fix proven by a later scan, then signed off by a person, still counts as verified
+        var d2 = WindowsLab.Build(2);
+        Analyzer.Analyze(d2, reg, WindowsLab.Tags(T0), new RulesConfig(), Bl(), null, T0.AddHours(1));
+        var shared = reg.Findings.Single(f => f.RuleId == "R01" && f.TargetKey == @"C:\Lab\Shared");
+        Assert.Equal(FindingStatus.Verified, shared.Status);
+        reg.Close(shared.Id, "auditor", T0.AddHours(2));
+        Assert.True(reg.WasVerified(shared), "closed after verification still counts");
+        Assert.False(FindingRegister.IsOpen(shared), "and is not open");
     }
 
     [Test]

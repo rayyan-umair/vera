@@ -239,6 +239,9 @@ public static class Program
     private static int Remote(Args a)
     {
         var host = a.Get("host") ?? throw new ArgumentException("--host user@server is required");
+        // the host goes on ssh's command line: never let it be read as an option (-oProxyCommand=…)
+        if (host.StartsWith('-') || !System.Text.RegularExpressions.Regex.IsMatch(host, @"^([A-Za-z0-9._][A-Za-z0-9._-]*@)?[A-Za-z0-9.\-:\[\]]+$"))
+            throw new ArgumentException($"--host must look like user@server, not “{host}”");
         var self = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate the vera executable");
         var tmp = $"/tmp/vera-{Guid.NewGuid():N}";
         var sudo = a.Has("sudo") ? "sudo -n " : "";
@@ -251,16 +254,16 @@ public static class Program
             p.WaitForExit();
             if (p.ExitCode != 0) throw new InvalidOperationException($"{file} exited with {p.ExitCode}");
         }
-        Run("ssh", $"{host} mkdir -m 700 {tmp}");
+        Run("ssh", $"-- {host} mkdir -m 700 {tmp}");
         try
         {
-            Run("scp", $"-q {Shell.Posix(self)} {host}:{tmp}/vera");
-            if (Directory.Exists(Path.Combine(AppContext.BaseDirectory, "config"))) Run("scp", $"-q -r {Shell.Posix(Path.Combine(AppContext.BaseDirectory, "config"))} {host}:{tmp}/config");
-            Run("ssh", $"{host} {sudo}{tmp}/vera collect {roots} --out {tmp}/scan.vbundle");
-            Run("ssh", $"{host} {sudo}chown $(id -u) {tmp}/scan.vbundle");
-            Run("scp", $"-q {host}:{tmp}/scan.vbundle {Shell.Posix(outPath)}");
+            Run("scp", $"-q -- {Shell.Posix(self)} {host}:{tmp}/vera");
+            if (Directory.Exists(Path.Combine(AppContext.BaseDirectory, "config"))) Run("scp", $"-q -r -- {Shell.Posix(Path.Combine(AppContext.BaseDirectory, "config"))} {host}:{tmp}/config");
+            Run("ssh", $"-- {host} {sudo}{tmp}/vera collect {roots} --out {tmp}/scan.vbundle");
+            Run("ssh", $"-- {host} {sudo}chown $(id -u) {tmp}/scan.vbundle");
+            Run("scp", $"-q -- {host}:{tmp}/scan.vbundle {Shell.Posix(outPath)}");
         }
-        finally { Run("ssh", $"{host} {sudo}rm -rf {tmp}"); }
+        finally { Run("ssh", $"-- {host} {sudo}rm -rf {tmp}"); }
         Ui.Done($"Remote bundle: {outPath}. The collector was removed from {host}.");
         return 0;
     }
@@ -326,7 +329,7 @@ public static class Program
         var hosts = s.Hosts().ToDictionary(h => h.Id, h => h.Name);
         var status = a.Get("status") ?? "open";
         var rows = reg.Findings.Select(f => (f, i: reg.Latest(f.Id)))
-            .Where(x => status == "all" || (status == "open" ? x.f.Status is not (FindingStatus.Verified or FindingStatus.Closed) : x.f.Status.ToString().Equals(status, StringComparison.OrdinalIgnoreCase)))
+            .Where(x => status == "all" || (status == "open" ? FindingRegister.IsOpen(x.f) : x.f.Status.ToString().Equals(status, StringComparison.OrdinalIgnoreCase)))
             .Where(x => a.Get("rating") is not { } r || x.i?.Rating.ToString().Equals(r, StringComparison.OrdinalIgnoreCase) == true)
             .Where(x => a.Get("host") is not { } h || hosts.GetValueOrDefault(x.f.HostId) == h)
             .OrderByDescending(x => x.i?.Score ?? 0).ThenBy(x => x.f.Id).ToList();

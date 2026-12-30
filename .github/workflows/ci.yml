@@ -1,9 +1,11 @@
-# Runs on every push and pull request. Both jobs must pass before a change can merge into main.
+# Runs once per pull request (and again on each new push to it), or by hand from the Actions tab.
+# Not on the push that merges into main: that commit was already tested in its pull request, and the second run
+# only spent minutes (Windows minutes count double on private repositories).
+# Changes to documentation alone skip CI.
 name: ci
 on:
-  push:
-    branches: [main]
   pull_request:
+    paths-ignore: ['**/*.md', 'docs/**', 'LICENSE', '.github/ISSUE_TEMPLATE/**', 'demo/site/README.md']
   workflow_dispatch:
 
 permissions:
@@ -17,9 +19,9 @@ jobs:
   linux:
     name: linux (build, kernel oracle, lab tests)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v6
         with: { dotnet-version: '10.0.x' }
       - name: code style (.editorconfig)
@@ -40,11 +42,13 @@ jobs:
   windows:
     name: windows (build, tests, desktop app)
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v6
         with: { dotnet-version: '10.0.x' }
       - run: dotnet build tests/Vera.Tests -c Release
       - run: dotnet run --project tests/Vera.Tests -c Release --no-build
       - run: dotnet build src/Vera.App -c Release
+      - name: desktop app code style
+        run: dotnet format whitespace src/Vera.App --verify-no-changes

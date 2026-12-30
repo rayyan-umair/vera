@@ -301,7 +301,7 @@ public static class Events
         list.AddRange(applied.Reopened.Select(f => E(f, Integrations.EventKind.FindingReopened)));
         if (scanCompleted)
         {
-            var open = reg.Findings.Where(f => f.HostId == d.Host.Id && f.Status is not (FindingStatus.Verified or FindingStatus.Closed or FindingStatus.RiskAccepted)).Select(f => reg.Latest(f.Id)?.Rating).ToList();
+            var open = reg.Findings.Where(f => f.HostId == d.Host.Id && Vera.Engine.FindingRegister.IsOpen(f)).Select(f => reg.Latest(f.Id)?.Rating).ToList();
             var sb = new StringBuilder($"{open.Count} open");
             foreach (var r in new[] { Rating.Critical, Rating.High }) if (open.Count(x => x == r) is > 0 and var n) sb.Append($", {n} {r.ToString().ToLowerInvariant()}");
             sb.Append($"; {applied.New.Count} new, {applied.Verified.Count} verified");

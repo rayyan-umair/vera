@@ -73,6 +73,7 @@ public sealed class WindowsCollector
     private readonly Dictionary<string, PermissionSet> _sets = new();
     private readonly HashSet<string> _sids = new();
     private bool _sacl;
+    private bool _backup;
     private bool _elevated;
 
     public WindowsCollector(WindowsCollectOptions o) => _o = o;
@@ -82,7 +83,7 @@ public sealed class WindowsCollector
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("The Windows collector runs on Windows.");
         var started = DateTimeOffset.UtcNow;
         _elevated = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
-        if (_o.BackupMode && _elevated) { EnablePrivilege("SeBackupPrivilege"); _sacl = EnablePrivilege("SeSecurityPrivilege"); }
+        if (_o.BackupMode && _elevated) { _backup = EnablePrivilege("SeBackupPrivilege"); _sacl = EnablePrivilege("SeSecurityPrivilege"); }
         CollectHost();
         CollectPrincipals();
         CollectShares();
@@ -234,26 +235,54 @@ public sealed class WindowsCollector
         {
             var (dir, depth) = stack.Pop();
             if (_o.Depth is { } lim && depth >= lim) continue;
+            void Visit(string name, uint attrs, long size, long ftWrite, long ftCreate)
+            {
+                if (name is "." or ".." or null or "") return;
+                var path = PathUtil.Combine(dir, name);
+                if (string.Equals(path, dir, StringComparison.OrdinalIgnoreCase)) return;   // never walk a folder into itself
+                if (_o.Exclude.Any(x => path.StartsWith(x, StringComparison.OrdinalIgnoreCase))) return;
+                AddObject(path, attrs, size, ftWrite, depth + 1, false, ftCreate);
+                if (++count % 20000 == 0) _o.Progress?.Invoke($"{count:N0} objects… {path}");
+                var isDir = (attrs & Win32.FILE_ATTRIBUTE_DIRECTORY) != 0;
+                var isReparse = (attrs & Win32.FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+                if (isDir && !isReparse) stack.Push((path, depth + 1));
+            }
             var h = Win32.FindFirstFileExW(Long(PathUtil.Combine(dir, "*")), 1, out var fd, 0, 0, 2);
-            if (h == -1) { Error(dir, "FindFirstFileEx", Marshal.GetLastWin32Error()); continue; }
+            if (h == -1)
+            {
+                var err = Marshal.GetLastWin32Error();
+                // a folder that shuts Administrators out: list it with backup semantics, as backup software does
+                if (err == Win32.ERROR_ACCESS_DENIED && _backup && ListWithBackup(dir, Visit)) continue;
+                Error(dir, "FindFirstFileEx", err);
+                continue;
+            }
             try
             {
-                do
-                {
-                    if (fd.cFileName is "." or ".." or null or "") continue;
-                    var path = PathUtil.Combine(dir, fd.cFileName);
-                    if (string.Equals(path, dir, StringComparison.OrdinalIgnoreCase)) continue;   // never walk a folder into itself
-                    if (_o.Exclude.Any(x => path.StartsWith(x, StringComparison.OrdinalIgnoreCase))) continue;
-                    var size = ((long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
-                    AddObject(path, fd.dwFileAttributes, size, fd.ftLastWriteTime, depth + 1, false, fd.ftCreationTime);
-                    if (++count % 20000 == 0) _o.Progress?.Invoke($"{count:N0} objects… {path}");
-                    var isDir = (fd.dwFileAttributes & Win32.FILE_ATTRIBUTE_DIRECTORY) != 0;
-                    var isReparse = (fd.dwFileAttributes & Win32.FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-                    if (isDir && !isReparse) stack.Push((path, depth + 1));
-                } while (Win32.FindNextFileW(h, out fd));
+                do Visit(fd.cFileName, fd.dwFileAttributes, ((long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow, fd.ftLastWriteTime, fd.ftCreationTime);
+                while (Win32.FindNextFileW(h, out fd));
             }
             finally { Win32.FindClose(h); }
         }
+    }
+
+    /// <summary>Lists a folder through a handle opened with FILE_FLAG_BACKUP_SEMANTICS (needs SeBackupPrivilege). False if that fails too.</summary>
+    private bool ListWithBackup(string dir, Action<string, uint, long, long, long> visit)
+    {
+        using var h = Win32.CreateFileW(Long(dir), Win32.FILE_LIST_DIRECTORY | Win32.FILE_READ_ATTRIBUTES, Win32.FILE_SHARE_ALL, 0, Win32.OPEN_EXISTING,
+                                        Win32.FILE_FLAG_BACKUP_SEMANTICS | Win32.FILE_FLAG_OPEN_REPARSE_POINT, 0);
+        if (h.IsInvalid) return false;
+        var buf = new byte[64 * 1024];
+        var cls = Win32.FileFullDirectoryRestartInfo;
+        var entries = new List<(string, uint, long, long, long)>();
+        while (Win32.GetFileInformationByHandleEx(h, cls, buf, buf.Length))
+        {
+            entries.AddRange(Win32.ParseFullDirInfo(buf, buf.Length));
+            cls = Win32.FileFullDirectoryInfo;
+        }
+        var err = Marshal.GetLastWin32Error();
+        if (err != Win32.ERROR_NO_MORE_FILES && entries.Count == 0) return false;
+        foreach (var (n, a, size, w, c) in entries) visit(n, a, size, w, c);
+        return true;
     }
 
     private void AddObject(string path, uint attrs, long size, long ftWrite, int depth, bool ancestor, long ftCreate = 0)
@@ -265,6 +294,13 @@ public sealed class WindowsCollector
         {
             saclRead = false;
             rc = Win32.GetNamedSecurityInfoW(Long(path), Win32.SE_FILE_OBJECT, info & ~Win32.SACL_SECURITY_INFORMATION, out _, out _, out _, out _, out psd);
+        }
+        if (rc == Win32.ERROR_ACCESS_DENIED && _backup)
+        {
+            // the DACL shuts Administrators out: read the descriptor through a backup-semantics handle instead
+            using var h = Win32.CreateFileW(Long(path), Win32.READ_CONTROL | (saclRead ? Win32.ACCESS_SYSTEM_SECURITY : 0), Win32.FILE_SHARE_ALL, 0,
+                                            Win32.OPEN_EXISTING, Win32.FILE_FLAG_BACKUP_SEMANTICS | Win32.FILE_FLAG_OPEN_REPARSE_POINT, 0);
+            rc = h.IsInvalid ? Marshal.GetLastWin32Error() : Win32.GetSecurityInfo(h, Win32.SE_FILE_OBJECT, saclRead ? info : info & ~Win32.SACL_SECURITY_INFORMATION, out _, out _, out _, out _, out psd);
         }
         if (rc != 0) { Error(path, "GetNamedSecurityInfo", rc); return; }
         PermissionSet set;

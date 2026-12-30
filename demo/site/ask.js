@@ -25,21 +25,22 @@
     root: /\b(become|get|be|act as|run as|escalate to)\s+(root|admin|administrator|system|superuser)\b|\b(who|which accounts)\s+(is|are)\s+(root|admins?|administrators?|superusers?)\b|\bprivileged (accounts|users)\b|\bsudo(ers)?\b|\buid 0\b|\badmin(istrator)?s\b/,
     about: /^(?:who|what)\s+is\s+(?<x>.+)$|^(?:tell me about|show me|show|about|info on|details for|explain|look up|lookup)\s+(?<x2>.+)$/,
   };
+  // the same phrases → query ids as Ask.QueryMap in src/Vera.Engine/Ask.cs; the first id this host has wins
   const QMAP = [
-    [/\bnew\b.*\bhidden\b|\bhidden\b.*\bnew\b|\bnew since\b/, 'new-hidden'],
-    [/\bhidden\b.*\b(tmp|temp|shm|shared|temporary)\b|\b(tmp|temp)\b.*\bhidden\b/, 'hidden-in-temp'],
-    [/\bhidden\b/, 'hidden-anywhere'],
-    [/\b(odd|weird|strange|suspicious|unusual) (file ?)?names?\b|\bdots?\b|\.\.\./, 'odd-names'],
-    [/\bsetuid\b|\bsuid\b|\bsetgid\b|\bsgid\b/, 'setuid'],
-    [/\bcapabilit/, 'file-capabilities'],
-    [/\b(executables?|binaries|programs?|elf)\b.*\b(writable|tmp|temp|dropped)\b|\bdropped\b/, 'exec-in-writable'],
-    [/\bworld[- ]?writable\b|\bwritable by (anyone|everyone)\b|\banyone can write\b|\bwritable\b/, 'world-writable'],
-    [/\b(no|without|unknown|missing|orphan(ed)?) owners?\b|\borphan/, 'no-owner'],
-    [/\bimmutable\b/, 'immutable'],
-    [/\bstreams?\b|\bads\b|alternate data/, 'ads'],
-    [/\bstartup\b|\bpersistence\b|\bcron\b|\bautoruns?\b|\bsystemd\b/, 'persistence'],
-    [/\bkeys?\b.*\b(ssh|authorized)\b|\bauthorized[_ ]keys\b|\bssh keys?\b/, 'ssh-keys'],
-    [/\b(large|big|huge)\b/, 'large-files'],
+    [/\bhidden\b.*\b(tmp|temp|shm|shared|temporary)\b|\b(tmp|temp)\b.*\bhidden\b/, ['hidden-in-temp', 'hidden-windows']],
+    [/\b(large|big|huge)\b/, ['large-hidden']],
+    [/\bhidden\b/, ['hidden-windows', 'hidden-in-temp']],
+    [/\b(odd|weird|strange|suspicious|unusual) (file ?)?names?\b|\bdots?\b|\.\.\./, ['odd-names']],
+    [/\bsetuid\b|\bsuid\b|\bsetgid\b|\bsgid\b/, ['setuid']],
+    [/\bcapabilit/, ['capabilities']],
+    [/\b(executables?|binaries|programs?|elf|exe)\b.*\b(writable|tmp|temp|dropped)\b|\bdropped\b/, ['exec-in-writable']],
+    [/\bworld[- ]?writable\b|\bwritable by (anyone|everyone)\b|\banyone can write\b|\bwritable\b/, ['world-writable', 'exec-in-writable']],
+    [/\b(no|without|unknown|missing|orphan(ed)?) owners?\b|\borphan|\bunowned\b/, ['unowned']],
+    [/\bimmutable\b|\bappend[- ]only\b/, ['immutable']],
+    [/\bstreams?\b|\bads\b|alternate data/, ['streams']],
+    [/\bunpackaged\b|\bnot (from|in) (a )?package/, ['unpackaged-system']],
+    [/\b(recent(ly)?|latest)\b.*\bsystem\b|\bsystem (files? )?changes?\b/, ['recent-system-changes']],
+    [/\bkeys?\b.*\b(ssh|authorized)\b|\bauthorized[_ ]keys\b|\bssh keys?\b/, ['ssh-keys']],
   ];
 
   const looksLikePath = t => t.startsWith('/') || /^[A-Za-z]:\\/.test(t) || t.startsWith('\\\\');
@@ -57,6 +58,7 @@
     s = s.replace(/\b(can't|cannot|can not|couldn't)\b/g, 'can').replace(/\b(doesn't|does not|don't|do not)\b/g, 'does').replace(/\b(isn't|is not)\b/g, 'is');
     s = s.replace(/\s+/g, ' ').replace(/^(hey|hi|ok|okay|so|vera|please)[, ]+/, '');
     s = s.replace(/^(tell me|show me|i want to know|i'd like to know|find out|check)\s+(if|whether)\s+/, 'can ');
+    s = s.replace(/^(explain\s+)?(why|how come|how)\s+(?=(can|could|does|do|is|are|has|have)\s)/, '');
     return s.trim();
   }
 
@@ -180,7 +182,7 @@
 
   function bestQuery(c, q) {
     const avail = new Set(c.ask.queries.map(x => x.id));
-    for (const [rx, id] of QMAP) if (rx.test(q) && avail.has(id)) return id;
+    for (const [rx, ids] of QMAP) { if (!rx.test(q)) continue; const id = ids.find(i => avail.has(i)); if (id) return id; }
     const ws = words(q).filter(w => w.length > 3);
     if (!ws.length) return null;
     let best = null, n = -1;

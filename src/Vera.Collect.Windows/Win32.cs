@@ -44,6 +44,36 @@ internal static class Win32
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern int GetNamedSecurityInfoW(string name, int objectType, uint info, out nint owner, out nint group, out nint dacl, out nint sacl, out nint sd);
     [DllImport("advapi32.dll", SetLastError = true)] public static extern int GetSecurityDescriptorLength(nint sd);
+
+    // backup semantics: with SeBackupPrivilege enabled, CreateFile grants READ_CONTROL and FILE_LIST_DIRECTORY whatever the DACL says
+    public const uint READ_CONTROL = 0x20000, ACCESS_SYSTEM_SECURITY = 0x01000000, FILE_LIST_DIRECTORY = 0x1, FILE_READ_ATTRIBUTES = 0x80;
+    public const uint FILE_SHARE_ALL = 0x7, OPEN_EXISTING = 3, FILE_FLAG_BACKUP_SEMANTICS = 0x02000000, FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;
+    public const int FileFullDirectoryInfo = 14, FileFullDirectoryRestartInfo = 15;
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, nint security, uint disposition, uint flags, nint template);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    public static extern int GetSecurityInfo(Microsoft.Win32.SafeHandles.SafeFileHandle handle, int objectType, uint info, out nint owner, out nint group, out nint dacl, out nint sacl, out nint sd);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle handle, int infoClass, byte[] buffer, int size);
+
+    /// <summary>
+    /// FILE_FULL_DIR_INFO records, read at their documented offsets (no struct layout to get wrong):
+    /// NextEntryOffset 0, CreationTime 8, LastWriteTime 24, EndOfFile 40, FileAttributes 56, FileNameLength 60 (bytes), FileName 68.
+    /// </summary>
+    public static IEnumerable<(string Name, uint Attrs, long Size, long FtWrite, long FtCreate)> ParseFullDirInfo(byte[] buf, int length)
+    {
+        var at = 0;
+        while (at + 68 <= length)
+        {
+            var next = BitConverter.ToInt32(buf, at);
+            var nameLen = BitConverter.ToInt32(buf, at + 60);
+            if (nameLen < 0 || at + 68 + nameLen > length) yield break;
+            yield return (System.Text.Encoding.Unicode.GetString(buf, at + 68, nameLen), BitConverter.ToUInt32(buf, at + 56), BitConverter.ToInt64(buf, at + 40),
+                          BitConverter.ToInt64(buf, at + 24), BitConverter.ToInt64(buf, at + 8));
+            if (next <= 0) yield break;
+            at += next;
+        }
+    }
     [DllImport("kernel32.dll")] public static extern nint LocalFree(nint p);
 
     [DllImport("advapi32.dll", SetLastError = true)] public static extern bool OpenProcessToken(nint process, uint access, out nint token);
@@ -85,7 +115,10 @@ internal static class Win32
 
     // audit policy
     [StructLayout(LayoutKind.Sequential)] public struct AUDIT_POLICY_INFORMATION { public Guid SubCategory; public uint AuditingInformation; public Guid Category; }
-    [DllImport("advapi32.dll", SetLastError = true)] public static extern bool AuditQuerySystemPolicy([In] Guid[] subCategories, uint count, out nint policy);
+    // AuditQuerySystemPolicy returns BOOLEAN (one byte), not BOOL
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool AuditQuerySystemPolicy([In] Guid[] subCategories, uint count, out nint policy);
     [DllImport("advapi32.dll")] public static extern void AuditFree(nint p);
     public static readonly Guid FileSystemSubcategory = new("0CCE921D-69AE-11D9-BED3-505054503030");
 }

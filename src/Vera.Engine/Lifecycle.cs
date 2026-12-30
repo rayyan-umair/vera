@@ -23,6 +23,16 @@ public sealed class FindingRegister
 
     public FindingInstance? Latest(string findingId) => Instances.LastOrDefault(i => i.FindingId == findingId);
 
+    /// <summary>Still to deal with: not verified, closed or accepted. The one definition every count and list uses.</summary>
+    public static bool IsOpen(Finding f) => f.Status is not (FindingStatus.Verified or FindingStatus.Closed or FindingStatus.RiskAccepted);
+
+    /// <summary>
+    /// A re-scan proved the fix: Verified now, or Closed by a person after VERA verified it. A finding VERA closed because it
+    /// no longer applies (same scan, new classification) was never verified and does not count.
+    /// </summary>
+    public bool WasVerified(Finding f) =>
+        f.Status == FindingStatus.Verified || (f.Status == FindingStatus.Closed && Events.Any(e => e.FindingId == f.Id && e.To == FindingStatus.Verified));
+
     private string NextId() => $"F-{Findings.Count + 1:0000}";
 
     public sealed class ApplyResult

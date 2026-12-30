@@ -129,7 +129,7 @@ public static class SetupCommands
         string text;
         if (use == "summary")
         {
-            var open = reg.Findings.Where(f => f.Status is not (FindingStatus.Verified or FindingStatus.Closed)).Select(f => (f, i: reg.Latest(f.Id)))
+            var open = reg.Findings.Where(FindingRegister.IsOpen).Select(f => (f, i: reg.Latest(f.Id)))
                 .OrderByDescending(x => x.i?.Score ?? 0).Take(25).Select(x => new { x.f.Id, x.f.Title, Rating = x.i?.Rating.ToString(), x.i?.Score, Status = x.f.Status.ToString() }).ToList();
             var red = new Redactor();
             foreach (var h in store.Hosts()) red.Know(h.Name, "HOST");

@@ -81,7 +81,7 @@ public sealed class VeraStore : IDisposable
     private List<T> Select<T>(string table, string where = "1=1", params object?[] args) where T : new()
     {
         var byCol = Mapper.Accessors(typeof(T)).ToDictionary(p => p.Column);
-        using var st = _db.Prepare($"SELECT * FROM {table} WHERE {where}");
+        using var st = _db.Prepare($"SELECT * FROM {table} WHERE {where} ORDER BY rowid");   // insertion order: "latest" depends on it
         st.BindAll(args);
         // resolve columns to accessors once, not once per row
         var map = new Mapper.Accessor?[st.Columns];

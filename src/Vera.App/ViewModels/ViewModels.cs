@@ -24,11 +24,42 @@ public abstract class Vm : INotifyPropertyChanged
     protected void Raise([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
+/// <summary>
+/// Errors never close the window: every button, page load and host switch reports here instead. The message shows
+/// under the page title and the details go to vera-app.log (in %LOCALAPPDATA%\VERA on Windows).
+/// </summary>
+public static class AppErrors
+{
+    public static event Action<string>? Reported;
+    public static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VERA", "vera-app.log");
+
+    public static void Log(Exception ex, string where)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+            File.AppendAllText(LogPath, $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}  {where}{Environment.NewLine}{ex}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch { /* logging must never be the next failure */ }
+    }
+
+    public static void Report(Exception ex, string where)
+    {
+        Log(ex, where);
+        Reported?.Invoke($"{where} failed: {ex.Message}  (details in {LogPath})");
+    }
+
+    public static void Guard(string where, Action a)
+    {
+        try { a(); } catch (Exception ex) { Report(ex, where); }
+    }
+}
+
 public sealed class Command(Action<object?> run, Func<object?, bool>? can = null) : ICommand
 {
     public event EventHandler? CanExecuteChanged;
-    public bool CanExecute(object? p) => can?.Invoke(p) ?? true;
-    public void Execute(object? p) => run(p);
+    public bool CanExecute(object? p) { try { return can?.Invoke(p) ?? true; } catch (Exception ex) { AppErrors.Log(ex, "command check"); return false; } }
+    public void Execute(object? p) => AppErrors.Guard("That action", () => run(p));
     public void Refresh() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
 }
 
@@ -55,9 +86,11 @@ public sealed class ShellViewModel : Vm
     public HostInfo? Host
     {
         get => _host;
-        set { if (Set(ref _host, value)) { W.HostId = value?.Id; W.Invalidate(); Current?.Reload(); Raise(nameof(Status)); } }
+        set { if (Set(ref _host, value)) { W.HostId = value?.Id; W.Invalidate(); AppErrors.Guard("Loading " + (value?.Name ?? "the host"), () => Current?.Reload()); Raise(nameof(Status)); } }
     }
-    public string Status => W.Scan is { } s ? $"{s.Host.Name} · {s.Platform} · scanned {s.Scan.Finished:yyyy-MM-dd HH:mm} UTC as {s.Scan.RanAs} · {s.Errors.Count:N0} unreadable" : "No scans yet. Add a host and run a scan.";
+    public string Status => SafeScan() is { } s ? $"{s.Host.Name} · {s.Platform} · scanned {s.Scan.Finished:yyyy-MM-dd HH:mm} UTC as {s.Scan.RanAs} · {s.Errors.Count:N0} unreadable" : "No scans yet. Add a host and run a scan.";
+
+    private ScanData? SafeScan() { try { return W.Scan; } catch (Exception ex) { AppErrors.Log(ex, "loading the latest scan"); return null; } }
 
     public SectionVm[] Sections { get; }
     /// <summary>The Ask section, also reachable from the bar above every page (Ctrl+K).</summary>
@@ -70,7 +103,9 @@ public sealed class ShellViewModel : Vm
     public event Action<bool>? ThemeChanged;
     public ICommand ToggleTheme => new Command(_ => Dark = !Dark);
     /// <summary>True until a settings file exists. The setup wizard runs in the browser, served by this process on the loopback address.</summary>
-    public bool NeedsSetup => Vera.Setup.SetupPaths.Locate() is null;
+    public bool NeedsSetup => !SettingsOff && Vera.Setup.SetupPaths.Locate() is null;
+    /// <summary>VERA_SETTINGS=none in the environment this app was started from (the lab scripts once left it set).</summary>
+    public static bool SettingsOff => string.Equals(Environment.GetEnvironmentVariable("VERA_SETTINGS"), "none", StringComparison.OrdinalIgnoreCase);
     private Vera.Setup.WizardServer? _wizard;
     private string _setupMessage = "";
     public string SetupMessage { get => _setupMessage; set { if (Set(ref _setupMessage, value)) Raise(nameof(HasSetupMessage)); } }
@@ -89,10 +124,12 @@ public sealed class ShellViewModel : Vm
         if (!Vera.Setup.WizardServer.OpenBrowser(_wizard.Url)) SetupMessage = "Open this address in a browser: " + _wizard.Url;
     });
     private SectionVm? _current;
-    public SectionVm? Current { get => _current; set { if (Set(ref _current, value)) value?.Reload(); } }
+    public SectionVm? Current { get => _current; set { if (Set(ref _current, value) && value is not null) AppErrors.Guard("Opening " + value.Title, value.Reload); } }
 
     public ShellViewModel(string db)
     {
+        AppErrors.Reported += m => SetupMessage = m;
+        if (SettingsOff) _setupMessage = "Settings are switched off in this window (VERA_SETTINGS=none). Start VERA from the Start menu or a new PowerShell window to use the settings from setup.";
         W = new Workspace(db);
         foreach (var h in W.Store.Hosts()) Hosts.Add(h);
         Asker = new AskVm(W, s => Current = s);
@@ -136,10 +173,12 @@ public sealed class DashboardVm(Workspace w) : SectionVm(w)
     public override void Reload()
     {
         var reg = W.Store.LoadRegister();
-        var open = reg.Findings.Where(f => f.Status is not (FindingStatus.Verified or FindingStatus.Closed or FindingStatus.RiskAccepted)).Select(f => (f, i: reg.Latest(f.Id))).ToList();
+        var mine = reg.Findings.Where(f => W.HostId is null || f.HostId == W.HostId).ToList();   // the host chosen in the rail
+        var open = mine.Where(FindingRegister.IsOpen).Select(f => (f, i: reg.Latest(f.Id))).ToList();
         Critical = open.Count(x => x.i?.Rating == Rating.Critical); High = open.Count(x => x.i?.Rating == Rating.High);
         Medium = open.Count(x => x.i?.Rating == Rating.Medium); Low = open.Count(x => x.i?.Rating == Rating.Low);
-        Verified = reg.Findings.Count(f => f.Status is FindingStatus.Verified or FindingStatus.Closed);
+        // Verified only: a Closed finding may have been closed because it no longer applies, which is not a fix
+        Verified = mine.Count(reg.WasVerified);
         Top.Clear();
         foreach (var x in open.OrderByDescending(x => x.i?.Score).Take(8)) Top.Add(FindingRow.From(x.f, x.i));
         Unclassified.Clear();
@@ -433,9 +472,9 @@ public sealed class FindingsVm(Workspace w) : SectionVm(w)
         {
             var keep = Filter switch
             {
-                "Open" => f.Status is not (FindingStatus.Verified or FindingStatus.Closed),
-                "Critical" => i?.Rating == Rating.Critical && f.Status is not (FindingStatus.Verified or FindingStatus.Closed),
-                "Verified" => f.Status is FindingStatus.Verified or FindingStatus.Closed,
+                "Open" => FindingRegister.IsOpen(f),
+                "Critical" => i?.Rating == Rating.Critical && FindingRegister.IsOpen(f),
+                "Verified" => reg.WasVerified(f),
                 "Risk accepted" => f.Status == FindingStatus.RiskAccepted,
                 _ => true
             };

@@ -112,7 +112,10 @@ $acl = Get-Acl C:\Lab\Projects
 $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule('CREATOR OWNER', 'FullControl', 'ContainerInherit,ObjectInherit', 'InheritOnly', 'Allow')))
 Set-Acl C:\Lab\Projects $acl                                                  # inherit-only (negative control)
 New-Item C:\Lab\Locked -ItemType Directory | Out-Null
-icacls C:\Lab\Locked /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' | Out-Null    # scanning account cannot read it (negative control)
+Set-Content C:\Lab\Locked\sealed.txt 'only SYSTEM may read this'
+icacls C:\Lab\Locked /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' | Out-Null
+icacls C:\Lab\Locked /setowner SYSTEM /T | Out-Null                           # not even the owner is an administrator:
+# only backup mode (SeBackupPrivilege, elevated scan) can read it → R10 for its inheritance break; without it, a scan error
 
 New-Item C:\Tools\bin -ItemType Directory -Force | Out-Null
 Grant C:\Tools\bin 'BUILTIN\Users' 'Modify'                                   # → R01, R03
