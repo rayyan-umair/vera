@@ -133,7 +133,7 @@ vera import server.vbundle
 
 The collector is copied to a private temporary folder, run, and deleted; only the bundle comes back. Setup can list such servers, so the scheduled scan collects them too.
 
-On Windows, open `out\vera-app-win-x64\VERA.exe` for the desktop app. On first run it offers the setup wizard.
+On Windows, open `out\vera-app-win-x64\VERA.exe` for the desktop app. On first run it offers the setup wizard. The command-line program it uses for scheduled scans is beside it in `cli\vera.exe`.
 
 ### Tests
 

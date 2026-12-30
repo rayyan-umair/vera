@@ -31,6 +31,8 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reports, demo and desktop app use the minimal design: IBM Plex, black, grey and one blue; red and amber only for warnings.
 
 ### Fixed
+- **The Windows desktop app was replaced by the command-line program.** The build copied `vera.exe` beside `VERA.exe`, and Windows file names ignore case, so the app became the CLI (it printed the help text). The CLI now travels in `cli\vera.exe`, where the app already looks for it; `build.ps1` stops if `VERA.exe` is ever the CLI, and a test checks the build script and release workflow.
+- `run-lab.ps1` decodes VERA's piped output as UTF-8, so ✓ no longer shows as √.
 - **A finding is never Verified by re-analysing the same scan.** The lab scans (and analyses) before folders are classified, then classifies and analyses that scan again; three R10 findings that no longer applied were marked Verified although nothing had changed. VERA now closes such a finding with a note saying it no longer applies and is not a fix; Verified still needs a later scan that re-read the target.
 - R02 rates a broad read by the most sensitive data it opens. Set on an untagged parent, it was reported as "Unclassified data in C:\Lab" and scored too low; it now names the data class and the sensitive folders it reaches.
 - R08 and R10 skip Windows' compatibility junctions (hidden, system reparse points such as `My Music`), whose deny entry and inheritance break are Windows' own. The same entries on an ordinary folder are still reported.

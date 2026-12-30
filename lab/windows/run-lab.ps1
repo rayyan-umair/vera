@@ -14,6 +14,8 @@ param(
     [string]$Out = 'C:\VERA-lab'
 )
 $ErrorActionPreference = 'Stop'
+# VERA's piped output is UTF-8; without this Windows PowerShell decodes it with the old code page (✓ shows as √)
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 # the lab is a fixed script: ignore any settings saved by vera setup on this VM
 $env:VERA_SETTINGS = 'none'
 function Say($m) { Write-Host "== $m" -ForegroundColor Cyan }

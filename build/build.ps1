@@ -8,6 +8,10 @@ dotnet publish src/Vera.Cli -c Release -r win-x64 --self-contained -p:PublishSin
 Copy-Item config out/vera-win-x64/config -Recurse -Force
 dotnet publish src/Vera.App -c Release -r win-x64 --self-contained -o out/vera-app-win-x64 -nologo -v q
 Copy-Item config out/vera-app-win-x64/config -Recurse -Force
-# the app's setup wizard schedules scans with vera.exe, so the CLI travels with the app
-Copy-Item out/vera-win-x64/vera.exe out/vera-app-win-x64/ -Force
-Write-Host '■ out/vera-win-x64/vera.exe and out/vera-app-win-x64/VERA.exe'
+# The app's setup wizard schedules scans with vera.exe, so the CLI travels with the app, in cli\.
+# Never beside VERA.exe: Windows file names ignore case, so vera.exe would overwrite the app.
+New-Item -ItemType Directory -Force out/vera-app-win-x64/cli | Out-Null
+Copy-Item out/vera-win-x64/vera.exe out/vera-app-win-x64/cli/ -Force
+$app = Get-Item out/vera-app-win-x64/VERA.exe
+if ($app.VersionInfo.FileDescription -cmatch '^vera$' -or $app.Length -eq (Get-Item out/vera-win-x64/vera.exe).Length) { throw 'out/vera-app-win-x64/VERA.exe is the command-line program, not the desktop app' }
+Write-Host '■ out/vera-win-x64/vera.exe and out/vera-app-win-x64/VERA.exe (with cli/vera.exe)'

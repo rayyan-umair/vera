@@ -78,3 +78,18 @@ public static class WindowsRealityTests
         Assert.True(Raised(folder, "R10"), "the same break on an ordinary folder is still reported");
     }
 }
+
+public static class PackagingTests
+{
+    // Windows file names ignore case: vera.exe copied beside VERA.exe replaces the desktop app with the CLI.
+    [Test]
+    public static void The_cli_never_lands_beside_the_desktop_app()
+    {
+        foreach (var rel in new[] { "build/build.ps1", ".github/workflows/release.yml" })
+        {
+            var lines = File.ReadAllLines(WindowsLabRuleTests.Root(rel)).Where(l => l.Contains("Copy-Item") && l.Contains("vera.exe") && l.Contains("vera-app"));
+            Assert.True(lines.Any(), $"{rel} copies the CLI into the app folder");
+            foreach (var l in lines) Assert.Contains("/cli/", l.Replace('\\', '/'));
+        }
+    }
+}

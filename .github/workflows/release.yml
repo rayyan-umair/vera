@@ -70,7 +70,9 @@ jobs:
           dotnet publish src/Vera.Cli -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:Version=$n -o "out/vera-$v-win-x64"
           dotnet publish src/Vera.App -c Release -r win-x64 --self-contained -p:Version=$n -o "out/vera-app-$v-win-x64"
           foreach ($d in "out/vera-$v-win-x64", "out/vera-app-$v-win-x64") { Copy-Item config,README.md,LICENSE,CHANGELOG.md $d -Recurse -Force }
-          Copy-Item "out/vera-$v-win-x64/vera.exe" "out/vera-app-$v-win-x64/" -Force   # the app's setup wizard schedules scans with it
+          # the app's setup wizard schedules scans with vera.exe; it goes in cli\ because Windows names ignore case
+          New-Item -ItemType Directory -Force "out/vera-app-$v-win-x64/cli" | Out-Null
+          Copy-Item "out/vera-$v-win-x64/vera.exe" "out/vera-app-$v-win-x64/cli/" -Force
           New-Item -ItemType Directory -Force dist | Out-Null
           Compress-Archive "out/vera-$v-win-x64" "dist/vera-$v-win-x64.zip"
           Compress-Archive "out/vera-app-$v-win-x64" "dist/vera-app-$v-win-x64.zip"
