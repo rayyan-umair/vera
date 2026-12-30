@@ -308,6 +308,7 @@ public static class Program
         using (Perf.Stage("save register")) s.SaveRegister(reg);
         Ui.Done($"Rules run: {o.Rules.RulesRun.Count} · observations: {o.Rules.Observations.Count} · new findings: {o.Applied.New.Count}");
         foreach (var f in o.Applied.Verified) Ui.Stamp($"{f.Id} VERIFIED  {f.Title}");
+        foreach (var f in o.Applied.NoLongerApplies) Ui.Note($"{f.Id} closed, no longer applies (same scan, new classification or baseline; not a fix): {f.Title}");
         foreach (var f in o.Applied.VerificationFailed) Ui.Warn($"{f.Id} verification failed: {f.Title}");
         foreach (var f in o.Applied.Reopened) Ui.Warn($"{f.Id} reopened: {f.Title}");
         foreach (var (f, why) in o.Applied.NotVerifiable) Ui.Note($"{f.Id} not verified: {why}");

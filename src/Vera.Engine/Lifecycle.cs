@@ -33,6 +33,8 @@ public sealed class FindingRegister
         public List<Finding> Reopened { get; } = new();
         public List<(Finding finding, string reason)> NotVerifiable { get; } = new();
         public List<Finding> AcceptanceExpired { get; } = new();
+        /// <summary>No longer raised when the same scan was analysed again (classification or baseline changed): closed, never Verified.</summary>
+        public List<Finding> NoLongerApplies { get; } = new();
         public int StillOpen { get; set; }
     }
 
@@ -103,6 +105,15 @@ public sealed class FindingRegister
             {
                 res.NotVerifiable.Add((f, why));
                 f.LastNote = $"Not verified by scan {scan.Scan.Id}: {why}";
+                continue;
+            }
+            // Verified means a later scan re-read the target and the condition is gone. Analysing the same scan again
+            // (after tagging folders or adding a baseline) changes the verdict, not the system, so it proves no fix.
+            if (Latest(f.Id)?.ScanId == scan.Scan.Id)
+            {
+                Move(f, FindingStatus.Closed, Vera, now, $"No longer raised when scan {scan.Scan.Id} was analysed again with the current classifications and baselines. Nothing on disk changed, so this is not a fix.");
+                f.ClosedOn = now;
+                res.NoLongerApplies.Add(f);
                 continue;
             }
             var note = f.Status == FindingStatus.Remediated ? $"Re-scan {scan.Scan.Id} re-read the target; the condition is gone"

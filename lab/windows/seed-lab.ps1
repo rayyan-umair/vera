@@ -58,8 +58,9 @@ Say 'accounts and groups'
 # ── folders ──
 Clear-LabFolders
 New-Item C:\Lab -ItemType Directory | Out-Null
-Protect C:\Lab
-$acl = Get-Acl C:\Lab; $acl.Access | Where-Object { $_.IdentityReference -notmatch 'SYSTEM|Administrators|Users$' } | ForEach-Object { $acl.RemoveAccessRule($_) | Out-Null }; Set-Acl C:\Lab $acl
+# Only SYSTEM and Administrators inherit; Users may open C:\Lab itself but get nothing below it. Copying C:\'s entries
+# instead would give every user "create files" everywhere and read access to the Confidential folders.
+icacls C:\Lab /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' 'Users:(RX)' | Out-Null
 
 New-Item C:\Lab\Shared -ItemType Directory | Out-Null
 Grant C:\Lab\Shared 'Everyone' 'Modify'                                       # → R01, 200 inheriting subfolders
@@ -136,4 +137,4 @@ host,path,level
 ,C:\Lab\HR,Confidential
 ,C:\Lab\Clean,Internal
 "@ | Set-Content C:\Lab\vera-lab-classification.csv
-Say 'seeded. Next: vera scan --root C:\Lab --root C:\Tools --root C:\Users\Public ; vera classify --import C:\Lab\vera-lab-classification.csv ; vera analyze'
+Say 'seeded. Next: vera scan --root C:\Lab --root C:\Tools --root C:\Users\Public\Libraries ; vera classify --import C:\Lab\vera-lab-classification.csv ; vera analyze'

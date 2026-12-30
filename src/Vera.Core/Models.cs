@@ -146,6 +146,11 @@ public sealed class FsObject
     [JsonIgnore] public bool IsHidden => (Attributes & ObjAttr.Hidden) != 0;
     [JsonIgnore] public bool IsAncestor => (Attributes & ObjAttr.Ancestor) != 0;
     [JsonIgnore] public bool IsDir => Type == ObjectType.Directory;
+    /// <summary>
+    /// A hidden, system junction such as "My Music" in C:\Users\Public\Documents: Windows creates these for old programs,
+    /// with inheritance off and Everyone denied listing so nothing loops through them. Their ACLs are Windows' own design.
+    /// </summary>
+    [JsonIgnore] public bool IsCompatJunction => IsDir && (Attributes & (ObjAttr.ReparsePoint | ObjAttr.Hidden | ObjAttr.System)) == (ObjAttr.ReparsePoint | ObjAttr.Hidden | ObjAttr.System);
 }
 
 public sealed class StreamInfo

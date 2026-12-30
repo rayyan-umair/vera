@@ -121,6 +121,7 @@ public sealed class R02BroadReadSensitive : Rule
     {
         var hits = new List<(FsObject, string)>();
         var how = new Dictionary<string, AccessDecision>();
+        var reaches = new Dictionary<string, List<string>>();   // anchor|principal → the sensitive objects it opens
         foreach (var o in c.Targets.Where(o => c.Cls.IsSensitive(o.Path)))
         {
             var r = c.P == Platform.Linux ? PosixAccess.Evaluate(c.D, c.BroadPosix, o.Path) : WindowsAccess.Evaluate(c.D, c.BroadWin, o.Path);
@@ -131,17 +132,27 @@ public sealed class R02BroadReadSensitive : Rule
             if (c.InBaseline(Id, anchor)) continue;
             hits.Add((anchorObj, d.Decider?.PrincipalId ?? "other"));
             how.TryAdd(anchorObj.Path + "|" + (d.Decider?.PrincipalId ?? "other"), d);
+            var rk = anchorObj.Path + "|" + (d.Decider?.PrincipalId ?? "other");
+            if (!reaches.TryGetValue(rk, out var list)) reaches[rk] = list = new();
+            list.Add(o.Path);
         }
         // Windows: dedupe by anchor+principal; Linux: topmost
         foreach (var (top, aff, key) in c.Topmost(hits.Distinct()))
         {
             var d = how[top.Path + "|" + key];
-            var cls = c.Cls.Of(top.Path);
+            // The permission may be set on an untagged parent; what matters is the most sensitive data it opens.
+            var opened = reaches.Where(r => r.Key.EndsWith("|" + key) && PathUtil.IsUnderOrEqual(r.Key[..r.Key.LastIndexOf('|')], top.Path, c.P))
+                .SelectMany(r => r.Value).Distinct().ToList();
+            var cls = opened.Select(p => c.Cls.Of(p)).Append(c.Cls.Of(top.Path)).Max();
             var who = c.P == Platform.Linux ? "Anyone" : c.D.NameOf(key);
-            var ob = New(c, TargetType.Object, top.Path, $"{who} can read {cls} data in {top.Path}",
+            var tops = opened.Where(p => c.Cls.Of(p) == cls && !opened.Any(q => q != p && c.Cls.Of(q) == cls && PathUtil.IsUnderOrEqual(p, q, c.P))).ToList();
+            var where = c.Cls.Of(top.Path) == cls || tops.Count == 0 ? $"in {top.Path}"
+                : $"through {top.Path} ({string.Join(", ", tops.Take(3))}{(tops.Count > 3 ? $" and {tops.Count - 3} more" : "")})";
+            var ob = New(c, TargetType.Object, top.Path, $"{who} can read {cls} data {where}",
                 "Remove read access for broad principals; grant it to the group that owns the data.",
                 c.P == Platform.Linux ? $"chmod -R o-rwx {Shell.Posix(top.Path)}" : $"icacls {Shell.Pwsh(top.Path)} /remove:g {Shell.Pwsh(c.D.NameOf(key))}",
-                c.P == Platform.Windows ? key : null);
+                c.P == Platform.Windows ? key : null, impact: cls);
+            ob.Evidence["opens"] = string.Join("; ", opened.Take(20));
             ob.Evidence["classification"] = cls.ToString();
             ob.Evidence["why"] = d.Reason;
             ob.Evidence["chain"] = string.Join(" → ", d.Chain);
@@ -384,7 +395,7 @@ public sealed class R08ExplicitDeny : Rule
 
     public override IEnumerable<Observation> Evaluate(RuleContext c)
     {
-        foreach (var o in c.Targets)
+        foreach (var o in c.Targets.Where(o => !o.IsCompatJunction))
             foreach (var e in c.D.SetOf(o).Entries.Where(e => e.Kind == EntryKind.Deny && !e.IsInherited))
             {
                 if (c.InBaseline(Id, o.Path)) continue;
@@ -441,7 +452,7 @@ public sealed class R10InheritanceBreak : Rule
 
     public override IEnumerable<Observation> Evaluate(RuleContext c)
     {
-        foreach (var o in c.Targets.Where(o => o.IsDir && o.ParentPath is not null))
+        foreach (var o in c.Targets.Where(o => o.IsDir && o.ParentPath is not null && !o.IsCompatJunction))
         {
             if (c.D.Scan.Roots.Any(r => string.Equals(r, o.Path, StringComparison.OrdinalIgnoreCase))) continue;
             var parent = c.D.Get(o.ParentPath!);

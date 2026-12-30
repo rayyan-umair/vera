@@ -74,8 +74,9 @@ public static class WindowsLab
         // ancestors and roots
         O(@"C:\", "O:SYG:SYD:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;CI;0x4;;;BU)(A;CIIO;0x2;;;BU)", attrs: ObjAttr.Ancestor, depth: -1);
         O(@"C:\Users", $"O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)", attrs: ObjAttr.Ancestor, depth: -1);
-        const string labRoot = "O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
-        const string inh = "(A;OICIID;0x1200a9;;;BU)";
+        // As seed-lab.ps1 sets it: SYSTEM and Administrators inherit; Users may open C:\Lab itself, nothing below it.
+        const string labRoot = "O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;BU)";
+        const string inh = "";
         O(@"C:\Lab", labRoot, depth: 0);
 
         // Shared: Everyone Modify, explicit; 200 subfolders inherit it → one R01, affected 200
@@ -124,9 +125,10 @@ public static class WindowsLab
         O(@"C:\Tools\bin", $"O:BAG:SYD:AI(A;OICI;0x1301bf;;;BU){Sys}", depth: 1);
 
         // Users\Public: hidden PE → R19
-        O(@"C:\Users\Public", "O:SYG:SYD:AI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;IU)(A;OICI;0x1200a9;;;BU)", depth: 0);
-        O(@"C:\Users\Public\Libraries", "O:SYG:SYD:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;0x1301bf;;;IU)(A;OICIID;0x1200a9;;;BU)", depth: 1);
-        if (pass == 1) O(@"C:\Users\Public\Libraries\updater.exe", "O:BAG:SYD:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;0x1301bf;;;IU)", dir: false, attrs: ObjAttr.Hidden | ObjAttr.System, exec: ExecFormat.Pe, size: 210944, depth: 2);
+        // Users\Public\Libraries (only this folder is scanned; the rest of Public is Windows' own) : hidden PE → R19
+        O(@"C:\Users\Public", "O:SYG:SYD:AI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;IU)(A;OICI;0x1200a9;;;BU)", attrs: ObjAttr.Ancestor, depth: -1);
+        O(@"C:\Users\Public\Libraries", "O:SYG:SYD:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;0x1301bf;;;IU)(A;OICIID;0x1200a9;;;BU)", depth: 0);
+        if (pass == 1) O(@"C:\Users\Public\Libraries\updater.exe", "O:BAG:SYD:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;0x1301bf;;;IU)", dir: false, attrs: ObjAttr.Hidden | ObjAttr.System, exec: ExecFormat.Pe, size: 210944, depth: 1);
 
         // Locked: the scanning account cannot read it (negative control for verification)
         d.Errors.Add(new ScanError { Path = @"C:\Lab\Locked", Operation = "GetNamedSecurityInfo", Code = 5, Message = "Access denied" });
@@ -138,7 +140,7 @@ public static class WindowsLab
 
         d.Scan = new ScanInfo
         {
-            Id = $"win-{Host}-{t:yyyyMMddHHmmss}", HostId = d.Host.Id, Roots = new() { @"C:\Lab", @"C:\Tools", @"C:\Users\Public" },
+            Id = $"win-{Host}-{t:yyyyMMddHHmmss}", HostId = d.Host.Id, Roots = new() { @"C:\Lab", @"C:\Tools", @"C:\Users\Public\Libraries" },
             Started = t.AddSeconds(-41), Finished = t, CollectorVersion = WindowsCollector.Version + " (fixture)", RanAs = @"LAB\vera-auditor", Elevated = true,
             Label = pass == 1 ? "Windows lab, pass 1 (fixture)" : "Windows lab, pass 2 after fixes (fixture)"
         };

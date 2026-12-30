@@ -39,7 +39,26 @@ public sealed class Args
 /// <summary>Terminal output in VERA's voice: quiet, aligned, colour only where it carries meaning.</summary>
 public static class Ui
 {
-    private static readonly bool Colour = !Console.IsOutputRedirected && Environment.GetEnvironmentVariable("NO_COLOR") is null;
+    private static readonly bool Colour = Init();
+
+    // Windows consoles show colour codes as text (←[38;2;…m) unless the program turns on VT processing, and the
+    // OEM code page prints ✓ as √. Both are fixed for an interactive console only: when output is piped,
+    // the reader decodes it with its own code page, and colour is off anyway.
+    private static bool Init()
+    {
+        if (Console.IsOutputRedirected || Environment.GetEnvironmentVariable("NO_COLOR") is not null) return false;
+        if (!OperatingSystem.IsWindows()) return true;
+        try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch { }
+        try
+        {
+            var h = GetStdHandle(-11);
+            return GetConsoleMode(h, out var mode) && ((mode & 0x4) != 0 || SetConsoleMode(h, mode | 0x4));
+        }
+        catch { return false; }
+    }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern nint GetStdHandle(int n);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool GetConsoleMode(nint h, out uint mode);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool SetConsoleMode(nint h, uint mode);
     private static string C(string code) => Colour ? $"\u001b[{code}m" : "";
     public static string Reset => C("0");
     public static string Dim => C("2");

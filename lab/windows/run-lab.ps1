@@ -23,7 +23,7 @@ $Vera = (Resolve-Path $Vera).Path
 $cfg = Join-Path (Split-Path $Vera) 'config'
 if (-not (Test-Path $cfg)) { $cfg = Join-Path $PSScriptRoot '..\..\config' }
 $db = Join-Path $Out 'vera.db'
-$roots = @('--root', 'C:\Lab', '--root', 'C:\Tools', '--root', 'C:\Users\Public')
+$roots = @('--root', 'C:\Lab', '--root', 'C:\Tools', '--root', 'C:\Users\Public\Libraries')  # only the Public folder the lab seeds
 
 if (Test-Path $Out) { Remove-Item $Out -Recurse -Force }
 $T = Join-Path $Out 'transcripts'
