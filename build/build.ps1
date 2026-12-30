@@ -1,4 +1,4 @@
-# Builds, tests and publishes VERA on Windows. The desktop app needs nuget.org; everything else needs no packages.
+﻿# Builds, tests and publishes VERA on Windows. The desktop app needs nuget.org; everything else needs no packages.
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $projects = 'src/Vera.Core','src/Vera.Engine','src/Vera.Bundle','src/Vera.Data','src/Vera.Timeline','src/Vera.Collect.Linux','src/Vera.Collect.Windows','src/Vera.Reports','src/Vera.Ai','src/Vera.Lab','src/Vera.Cli','tests/Vera.Tests'

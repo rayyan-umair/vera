@@ -1,4 +1,4 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 <#
   The Windows lab, end to end, on a disposable Windows VM (the Windows counterpart of lab/run-demo.sh):
   seed -> pass 1 scan -> classify -> analyse -> apply the fixes -> pass 2 scan (fixes verified) -> signed evidence pack.
@@ -31,6 +31,9 @@ New-Item -ItemType Directory -Force (Join-Path $Out 'bundles'), $T | Out-Null
 
 # vera <command> [args] with the lab database and config; the output is kept as a transcript
 function V([string]$name) {
+    # Windows PowerShell turns any stderr line from a program into an error, and this script stops on errors.
+    # VERA writes progress and warnings there, so success is judged by its exit code alone.
+    $ErrorActionPreference = 'Continue'
     $rest = $args
     $text = & $Vera @rest --db $db --config $cfg 2>&1 | Out-String
     $code = $LASTEXITCODE

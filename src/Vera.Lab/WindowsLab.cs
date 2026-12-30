@@ -52,9 +52,10 @@ public static class WindowsLab
             P(sid, n, PrincipalKind.WellKnown);
 
         void M(string g, string m) => d.Memberships.Add(new Membership { GroupId = g, MemberId = m });
-        M(FinanceUsers, John); M(FinanceUsers, OldTemp); M(PayrollAccess, FinanceUsers); M(HrUsers, Sarah); M(Contractors, Contractor1);
-        foreach (var a in new[] { Amir, Beth, Chen, Dana, Eli }) M(LabAdmins, a);
-        M(WellKnown.Administrators, Administrator); M(WellKnown.Administrators, LabAdmins); M(WellKnown.Administrators, SvcDeploy);
+        // as on a real standalone server: local groups hold accounts, never other local groups (seed-lab.ps1 does the same)
+        M(FinanceUsers, John); M(FinanceUsers, OldTemp); M(PayrollAccess, John); M(PayrollAccess, OldTemp); M(HrUsers, Sarah); M(Contractors, Contractor1);
+        foreach (var a in new[] { Amir, Beth, Chen, Dana, Eli }) { M(LabAdmins, a); M(WellKnown.Administrators, a); }
+        M(WellKnown.Administrators, Administrator); M(WellKnown.Administrators, SvcDeploy);
         M(WellKnown.Users, WellKnown.AuthenticatedUsers); M(WellKnown.Users, WellKnown.Interactive);
         foreach (var u in new[] { John, Sarah, OldTemp, Contractor1, SvcDeploy, Amir, Beth, Chen, Dana, Eli }) M(WellKnown.Users, u);
 
@@ -89,7 +90,7 @@ public static class WindowsLab
         foreach (var f in new[] { "minutes-2026-q3.pdf", "minutes-2026-q4.pdf", "acquisition-shortlist.xlsx" })
             O($@"C:\Lab\Board\{f}", $"O:BAG:SYD:AI(A;ID;0x1200a9;;;AU){SysFile}", dir: false, size: 48211, depth: 2);
 
-        // Finance: group-based, inherits; Payroll (Restricted) via nested groups, no SACL → R13, R05
+        // Finance: group-based, inherits; Payroll (Restricted) via Payroll-Access, no SACL → R13, R05
         O(@"C:\Lab\Finance", $"O:BAG:SYD:AI(A;OICI;0x1200a9;;;{F(FinanceUsers)}){Sys}{inh}");
         var payrollSacl = pass == 2 ? audit : "";
         O(@"C:\Lab\Finance\Payroll", $"O:BAG:SYD:PAI(A;OICI;0x1301bf;;;{PayrollAccess})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA){payrollSacl}", depth: 2);

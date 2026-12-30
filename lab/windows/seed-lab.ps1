@@ -1,7 +1,7 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 <#
   VERA Windows lab (section 11.1). Seeds one problem per Windows rule, plus negative controls.
-  Target: a disposable Windows Server 2022 or Windows 11 VM. Never run on a real server.
+  Target: a disposable Windows Server 2025, Server 2022 or Windows 11 VM. Never run on a real server.
   Idempotent: run again to restore the seeded state. Undo with reset-lab.ps1.
   The same objects and descriptors exist as a fixture in src/Vera.Lab/WindowsLab.cs, so tests run without Windows.
 #>
@@ -31,11 +31,13 @@ foreach ($g in 'Finance-Users','Payroll-Access','HR-Users','Contractors','Lab-Ad
 }
 function Member($g, $m) { if (-not (Get-LocalGroupMember $g -Member $m -ErrorAction SilentlyContinue)) { Add-LocalGroupMember $g -Member $m } }
 Member 'Finance-Users' 'John'; Member 'Finance-Users' 'Old-Temp'; Member 'HR-Users' 'Sarah'; Member 'Contractors' 'Contractor1'
-Member 'Payroll-Access' 'Finance-Users'          # nested: John → Finance-Users → Payroll-Access
-foreach ($a in 'it-amir','it-beth','it-chen','it-dana','it-eli') { Member 'Lab-Admins' $a }
-Member 'Administrators' 'Lab-Admins'; Member 'Administrators' 'svc-deploy'   # 7 effective admins → R11
+# Standalone Windows cannot put a local group inside another local group (0xC000017B, wrong account type);
+# only domain groups nest there. So people join Payroll-Access and Administrators directly.
+Member 'Payroll-Access' 'John'; Member 'Payroll-Access' 'Old-Temp'                    # John → Payroll-Access → Modify
+foreach ($a in 'it-amir','it-beth','it-chen','it-dana','it-eli') { Member 'Lab-Admins' $a; Member 'Administrators' $a }
+Member 'Administrators' 'svc-deploy'                                                    # 7 administrators → R11
 Disable-LocalUser 'Old-Temp'                                                  # disabled, still in Finance-Users → R12
-Say 'accounts, groups and nesting'
+Say 'accounts and groups'
 
 # ── folders ──
 Remove-Item C:\Lab, C:\Tools -Recurse -Force -ErrorAction SilentlyContinue
@@ -65,8 +67,8 @@ Grant C:\Lab\Finance\Payroll 'Payroll-Access' 'Modify'                        # 
 Set-Content C:\Lab\Finance\Payroll\salaries-2026.xlsx 'payroll'
 New-Item C:\Lab\Finance\Budget -ItemType Directory | Out-Null
 Set-Content C:\Lab\Finance\Budget\fy27.xlsx 'budget'
-icacls C:\Lab\Finance\Budget /setowner John /T | Out-Null                    # → R09
-Audit C:\Lab\Finance\Budget
+Audit C:\Lab\Finance\Budget                                                  # before the owner changes: Set-Acl writes the owner back,
+icacls C:\Lab\Finance\Budget /setowner John /T | Out-Null                    # and Windows refuses another account as owner that way → R09
 New-Item C:\Lab\Finance\Reports -ItemType Directory | Out-Null
 Protect C:\Lab\Finance\Reports                                                # same classification as parent → R10
 New-Item C:\Lab\Finance\Audit -ItemType Directory | Out-Null
@@ -79,8 +81,9 @@ Grant C:\Lab\HR 'Mike' 'ReadAndExecute'                                       # 
 Audit C:\Lab\HR
 Set-Content C:\Lab\HR\performance-reviews.docx 'reviews'
 Set-Content C:\Lab\HR\grievances.docx 'cases'
-Copy-Item C:\Windows\System32\whoami.exe -Destination 'C:\Lab\HR\grievances.docx:payload.exe' -ErrorAction SilentlyContinue
-if (-not (Test-Path 'C:\Lab\HR\grievances.docx:payload.exe')) { cmd /c "type C:\Windows\System32\whoami.exe > C:\Lab\HR\grievances.docx:payload.exe" }   # → R19, R22
+# a program hidden in an alternate data stream of a document (PowerShell's own stream support; 'file:stream' is not a valid path to Test-Path)
+$bytes = if ($PSVersionTable.PSVersion.Major -ge 6) { @{ AsByteStream = $true } } else { @{ Encoding = 'Byte' } }   # PowerShell 7 renamed it
+Set-Content -Path C:\Lab\HR\grievances.docx -Stream 'payload.exe' -Value ([IO.File]::ReadAllBytes('C:\Windows\System32\whoami.exe')) @bytes   # → R19, R22
 Remove-LocalUser 'Mike'
 
 New-Item C:\Lab\Legal -ItemType Directory | Out-Null

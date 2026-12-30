@@ -1,4 +1,4 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 # Removes everything seed-lab.ps1 created. Disposable VMs only.
 if (Get-SmbShare 'Shared$' -ErrorAction SilentlyContinue) { Remove-SmbShare 'Shared$' -Force }
 takeown /f C:\Lab\Locked /r /d y 2>$null | Out-Null

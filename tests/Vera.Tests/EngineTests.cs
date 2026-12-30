@@ -89,7 +89,7 @@ public static class WindowsLabRuleTests
         var d = WindowsLab.Build();
         var r = Vera.Engine.Access.WindowsAccess.Evaluate(d, WindowsLab.John, @"C:\Lab\Finance\Payroll", false);
         Assert.True(r.Allowed(Right.Modify));
-        Assert.Equal(@"WIN-LAB-01\John → WIN-LAB-01\Finance-Users → WIN-LAB-01\Payroll-Access → Allow Modify (explicit on C:\Lab\Finance\Payroll)", string.Join(" → ", r.Rights[Right.Modify].Chain));
+        Assert.Equal(@"WIN-LAB-01\John → WIN-LAB-01\Payroll-Access → Allow Modify (explicit on C:\Lab\Finance\Payroll)", string.Join(" → ", r.Rights[Right.Modify].Chain));
     }
 
     [Test]

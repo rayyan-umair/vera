@@ -1,4 +1,4 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 # Pass two of the demo on Windows: apply VERA's fixes so the next scan can verify them.
 # C:\Lab\Legal (R08) is deliberately left alone to show Verification failed.
 $acl = Get-Acl C:\Lab\Shared

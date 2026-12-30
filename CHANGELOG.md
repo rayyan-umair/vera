@@ -31,6 +31,10 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reports, demo and desktop app use the minimal design: IBM Plex, black, grey and one blue; red and amber only for warnings.
 
 ### Fixed
+- Windows lab, found on the first real Windows Server run: standalone Windows cannot put a local group inside another local group (`0xC000017B`), so people now join Payroll-Access and Administrators directly. The simulated lab in `src/Vera.Lab` matches, so tests can no longer assume something Windows refuses.
+- Windows lab: auditing on the Budget folder is set before its owner changes (Set-Acl cannot write another account as owner); the hidden data stream is written with PowerShell's stream support instead of an invalid `file:stream` path.
+- `run-lab.ps1` judges each VERA command by its exit code, so a warning on stderr no longer stops the lab under Windows PowerShell.
+- PowerShell scripts are saved as UTF-8 with a byte-order mark, so Windows PowerShell 5.1 shows ■ ✓ → correctly.
 - The desktop app's fonts are now part of the repository (IBM Plex, OFL 1.1, licence included), so building needs nothing from the network. The old download script failed on Windows PowerShell 5.1 and reported success anyway. `build/update-fonts.py` refreshes them from IBM's npm packages, reproducibly.
 - SSH key findings (R18) now respect baselines, like the other rules.
 - On GitHub's runner, the Linux lab tests load `lab/linux/baseline.github-runner.json`: the runner image's own setup (a world-writable `/usr/local/bin` and the tools in it, password-less sudo for its accounts, default ACLs under `/home` and `/opt`, SSH keys of the image's own accounts) is accepted, as an organisation would baseline a build server. A test checks it hides none of the lab's seeded problems.
