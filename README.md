@@ -5,6 +5,7 @@
   Author  : Rayyan Umair
   Date    : 2026-12-11
   Purpose : What VERA is, how it is built, and how to run it.
+  Updated : 2026-12-30 - Tested end to end on Windows Server 2025 and Ubuntu 24.04; case study.
   Updated : 2026-12-14 - Personal repository; screenshots of the demo; status moved to docs/STATUS.md.
   Updated : 2026-12-13 - The setup wizard; integrations; AI providers; .NET 10.
   Contact : rayyanxumair@gmail.com
@@ -171,6 +172,7 @@ A hyphenated tag such as `v0.4.0-rc.1` is published as a pre-release. The workfl
 
 | Document | Covers |
 | --- | --- |
+| [CASE-STUDY.md](docs/CASE-STUDY.md) | Why VERA exists, how it was proven, and what testing on real machines found |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Projects, data flow, storage, the bundle format |
 | [RULES.md](docs/RULES.md) | The 23 rules, their scoring and the controls they map to |
 | [SETUP.md](docs/SETUP.md) | The setup wizard, settings and secrets, integrations, AI, unattended setup, schedules |

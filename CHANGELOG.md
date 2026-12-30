@@ -5,9 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-13
+## [0.4.0] - 2026-12-30
+
+Tested end to end on Windows Server 2025 and Ubuntu 24.04 (both labs, the desktop app on both). What that testing found is in [docs/CASE-STUDY.md](docs/CASE-STUDY.md).
 
 ### Added
+- `docs/CASE-STUDY.md`: why VERA exists, how it was proven, and what real machines found that the tests did not.
 - `vera ask`: plain-language questions about access, changes, findings, root access and hidden files, answered by the engines with the reasoning shown. Interactive mode keeps the scan loaded.
 - Desktop app: question bar (Ctrl+K), light and dark themes, page transitions.
 - Demo site with dashboard, heat map, findings register, query view and evidence pack.
