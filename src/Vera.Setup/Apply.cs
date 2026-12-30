@@ -176,6 +176,17 @@ public static class Schedule
         Nice=10
         IOSchedulingClass=idle
         TimeoutStartSec=6h
+        # VERA only reads the system: what it writes (database, bundles, evidence) is owner-only, and it cannot
+        # gain privileges or change /usr, /boot, kernel settings or modules. Home, /tmp and /dev stay visible to the scan.
+        UMask=0077
+        NoNewPrivileges=yes
+        ProtectSystem=true
+        ProtectKernelTunables=yes
+        ProtectKernelModules=yes
+        ProtectControlGroups=yes
+        LockPersonality=yes
+        RestrictRealtime=yes
+        RestrictSUIDSGID=yes
         """, $"""
         [Unit]
         Description=Run the VERA scan on schedule

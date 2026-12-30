@@ -16,6 +16,9 @@ public static class Program
     {
         // --version and -V are commands in all but spelling: answer them before option parsing swallows them
         if (argv.Length == 1 && argv[0] is "--version" or "-V") argv = new[] { "version" };
+        // Scan databases, bundles and signing keys describe the whole server's security: on Linux every file VERA
+        // creates is owner-only from the moment it exists (umask 077), not world-readable until someone notices.
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) Vera.Collect.Linux.Native.umask(0x3F);
         var a = new Args(argv);
         try
         {

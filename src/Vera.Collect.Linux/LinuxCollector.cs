@@ -11,6 +11,11 @@ public sealed class LinuxCollectOptions
     public List<string> Include { get; set; } = new() { "/dev/shm" };
     public List<string> Exclude { get; set; } = new();
     public int? Depth { get; set; }
+    /// <summary>
+    /// Stay on local disks: a mount point is entered when it holds a local disk file system (a separate /home or /srv,
+    /// btrfs subvolumes, /boot/efi) or a temp folder on tmpfs; network shares, snaps, container overlays and pseudo
+    /// file systems are recorded but not entered. False enters every mount.
+    /// </summary>
     public bool OneFileSystem { get; set; } = true;
     public bool CollectTimeline { get; set; } = true;
     public int TimelineDays { get; set; } = 30;
@@ -38,6 +43,19 @@ public sealed class LinuxCollector
     private bool _root;
     private List<Regex2> _excl = new();
     private List<string> _temps = new() { "/tmp", "/var/tmp", "/dev/shm" };
+    private readonly Dictionary<string, string> _mountType = new(StringComparer.Ordinal);
+    private static readonly HashSet<string> LocalDiskFs = new() { "ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "reiserfs", "bcachefs", "vfat", "exfat", "ntfs", "ntfs3", "fuseblk" };
+
+    /// <summary>Whether the walk goes into a directory that is on another device than its parent.</summary>
+    private bool EnterMount(string path) =>
+        _o.Include.Contains(path) || !_o.OneFileSystem || ShouldEnter(path, _mountType.GetValueOrDefault(path), _temps);
+
+    /// <summary>
+    /// The rule for a directory on another device: no mount entry means the same file system (a nested btrfs subvolume);
+    /// local disk file systems are entered; tmpfs only for the temp folders; anything else is recorded, not entered.
+    /// </summary>
+    public static bool ShouldEnter(string path, string? fsType, IReadOnlyCollection<string> temps) =>
+        fsType is null || LocalDiskFs.Contains(fsType) || (fsType == "tmpfs" && temps.Contains(path));
 
     private sealed record Regex2(System.Text.RegularExpressions.Regex Rx);
 
@@ -52,7 +70,9 @@ public sealed class LinuxCollector
         {
             CollectHost();
             CollectPrincipals();
-            _d.Mounts = SafeRead("/proc/self/mountinfo") is { } mi ? Parsers.ParseMountInfo(mi).Where(m => !PseudoFs.Contains(m.FsType)).ToList() : new();
+            var allMounts = SafeRead("/proc/self/mountinfo") is { } mi ? Parsers.ParseMountInfo(mi) : new();
+            foreach (var m in allMounts) _mountType[m.Mountpoint] = m.FsType;   // the last mount on a path is the one in effect
+            _d.Mounts = allMounts.Where(m => !PseudoFs.Contains(m.FsType)).ToList();
             CollectSudoers();
             CollectRootPath();
             CollectAudit();
@@ -115,8 +135,8 @@ public sealed class LinuxCollector
         var shadowText = SafeRead(E("/etc/shadow"));
         if (shadowText is null && !_root) _d.Errors.Add(new ScanError { Path = "/etc/shadow", Operation = "read", Code = Native.EACCES, Message = "Password and lock state need root" });
         var shadow = shadowText is null ? new() : Parsers.ParseShadow(shadowText, today);
-        var lastlog = ReadLastlog();
         var accounts = _o.EtcRoot.Length == 0 ? Native.Accounts() : ParsePasswdFile(SafeRead(E("/etc/passwd")) ?? "");
+        var lastlog = ReadLastlog(accounts.Select(a => a.Uid));
         foreach (var a in accounts.GroupBy(a => a.Name).Select(g => g.First()))
         {
             shadow.TryGetValue(a.Name, out var sh);
@@ -145,8 +165,11 @@ public sealed class LinuxCollector
         text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split(':')).Where(f => f.Length >= 4)
             .Select(f => new Native.Group(f[0], uint.Parse(f[2]), f[3].Split(',', StringSplitOptions.RemoveEmptyEntries).ToList())).ToList();
 
-    /// <summary>/var/log/lastlog: one 292-byte record per UID (int32 time, char line[32], char host[256]).</summary>
-    private Dictionary<uint, long> ReadLastlog()
+    /// <summary>
+    /// /var/log/lastlog: one 292-byte record per UID (int32 time, char line[32], char host[256]). The file is sparse and,
+    /// with directory UIDs in the hundreds of millions, enormous, so only the records of known accounts are read.
+    /// </summary>
+    private Dictionary<uint, long> ReadLastlog(IEnumerable<uint> uids)
     {
         var d = new Dictionary<uint, long>();
         try
@@ -154,14 +177,13 @@ public sealed class LinuxCollector
             var path = E("/var/log/lastlog");
             if (!File.Exists(path)) return d;
             using var fs = File.OpenRead(path);
-            var buf = new byte[292];
-            uint uid = 0;
-            while (fs.Read(buf, 0, 292) == 292)
+            var buf = new byte[4];
+            foreach (var uid in uids.Distinct())
             {
-                var t = BitConverter.ToInt32(buf, 0);
-                if (t > 0) d[uid] = t;
-                uid++;
-                if (uid > 10_000_000) break;
+                var at = (long)uid * 292;
+                if (at + 4 > fs.Length) continue;
+                fs.Position = at;
+                if (fs.Read(buf, 0, 4) == 4 && BitConverter.ToInt32(buf, 0) is var t and > 0) d[uid] = t;
             }
         }
         catch (Exception ex) { _d.Errors.Add(new ScanError { Path = "/var/log/lastlog", Operation = "read", Message = ex.Message }); }
@@ -335,7 +357,7 @@ public sealed class LinuxCollector
                 Add(path, bytes, st, depth + 1, false, valid);
                 if (++count % 50000 == 0) _o.Progress?.Invoke($"{count:N0} objects… {path}");
                 if (!st.IsDir) continue;
-                if (_o.OneFileSystem && st.Dev != dev && !_o.Include.Contains(path)) continue;   // mount point: recorded, not entered
+                if (st.Dev != dev && !EnterMount(path)) continue;   // network, snap, container or pseudo mount: recorded, not entered
                 stack.Push((path, bytes, depth + 1, st.Dev));
             }
         }
@@ -426,11 +448,17 @@ public sealed class LinuxCollector
                 var dir = u.Home!.TrimEnd('/') + "/.ssh";
                 var file = dir + "/" + fname;
                 var real = E(file);
-                if (!File.Exists(real)) { if (!_root && Directory.Exists(E(u.Home!)) && !CanList(E(u.Home!))) { } continue; }
-                string? text;
-                try { text = File.ReadAllText(real); }
-                catch (UnauthorizedAccessException) { _d.Errors.Add(new ScanError { Path = file, Operation = "read authorized_keys", Code = 13, Message = "Permission denied" }); continue; }
-                Native.Statx(Encoding.UTF8.GetBytes(real), out var fst);
+                var realBytes = Encoding.UTF8.GetBytes(real);
+                if (Native.Statx(realBytes, out var fst) != 0) continue;
+                // the file is in a user's home: never follow a link out of it, never block on a pipe, never read a huge file
+                if (!fst.IsReg)
+                {
+                    _d.Errors.Add(new ScanError { Path = file, Operation = "read authorized_keys", Message = fst.IsLnk ? "Is a symbolic link: not followed" : "Not a regular file: not read" });
+                    continue;
+                }
+                var raw = Native.Head(realBytes, 1 << 20, out var rerr);
+                if (raw is null) { _d.Errors.Add(new ScanError { Path = file, Operation = "read authorized_keys", Code = rerr, Message = rerr == 13 ? "Permission denied" : $"errno {rerr}" }); continue; }
+                var text = Encoding.UTF8.GetString(raw);
                 Native.Statx(Encoding.UTF8.GetBytes(E(dir)), out var dst);
                 foreach (var k in Parsers.ParseAuthorizedKeys(text))
                     _d.SshKeys.Add(new SshKey
@@ -440,8 +468,6 @@ public sealed class LinuxCollector
                     });
             }
     }
-
-    private static bool CanList(string dir) { try { Directory.EnumerateFileSystemEntries(dir).Any(); return true; } catch { return false; } }
 
     // ───────────── helpers ─────────────
     private static string? SafeRead(string path)
@@ -473,9 +499,10 @@ public sealed class LinuxCollector
             var psi = new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
             using var p = Process.Start(psi);
             if (p is null) return null;
-            var o = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(30000);
-            return p.ExitCode == 0 ? o : null;
+            var o = p.StandardOutput.ReadToEndAsync();
+            _ = p.StandardError.ReadToEndAsync();   // drained, so a chatty command cannot block on a full pipe
+            if (!p.WaitForExit(60_000)) { try { p.Kill(true); } catch { } return null; }
+            return p.ExitCode == 0 ? o.GetAwaiter().GetResult() : null;
         }
         catch { return null; }
     }

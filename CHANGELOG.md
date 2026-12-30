@@ -31,6 +31,15 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reports, demo and desktop app use the minimal design: IBM Plex, black, grey and one blue; red and amber only for warnings.
 
 ### Fixed
+- **Linux: a named pipe or symlink called `authorized_keys` could hang or redirect a root scan.** SSH key files are in users' own home folders; they were read with a call that follows links and blocks on a pipe. VERA now reads only regular files, without following links, non-blocking and capped at 1 MB, and reports anything else. Tested.
+- **Linux: separate disks were skipped.** "One file system" left a separate `/home`, `/srv` or `/data` partition (and every btrfs subvolume, as on Fedora) recorded but never scanned. Mount points on local disk file systems are now entered; network shares, snaps, container overlays, pseudo file systems and tmpfs other than the temp folders are recorded, not entered. Tested.
+- Linux: files VERA creates (databases, bundles, evidence, signing keys) are owner-only from the moment they exist (umask 077); before, a root scan's database was readable by every account, and a new signing key was briefly world-readable.
+- Linux: the scheduled-scan service is sandboxed (`NoNewPrivileges`, `ProtectSystem`, kernel settings and modules protected, `UMask=0077`) without hiding what the scan must see; checked with `systemd-analyze verify`.
+- Linux: `lastlog` is read only at the known accounts' records; with directory UIDs in the hundreds of millions the sparse file made VERA read gigabytes of zeros.
+- Linux: commands VERA runs (`rpm`, `auditctl`, `journalctl`) are stopped after 60 seconds; the old timeout never applied because output was read to the end first.
+- Linux on ARM64: `O_NOFOLLOW` has a different value there (0x8000); VERA picks it by processor.
+- The Linux lab test and `run-demo.sh` leave out the home folder of whoever ran sudo (the clone and its build output); `run-demo.sh` hands its output to that user so the desktop app can open it.
+- `build/build.sh --app` publishes the Linux desktop app with the CLI in `cli/`.
 - Desktop app, Findings: the ID, rule and rating of each row had no column and were drawn on top of each other; the rating is now coloured like the rest of the app, and the plan/remediate/close controls wrap in a narrow window.
 - Desktop app, Ask: the verdict was shown twice ("YES  Yes. John can…").
 - A right nothing grants is explained by what the account does have: "The most John gets here is Modify, through Payroll-Access. That does not include changing permissions…", instead of "No ACE grants this right".

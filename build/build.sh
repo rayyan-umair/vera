@@ -10,4 +10,11 @@ RID=${RID:-linux-x64}
 dotnet publish src/Vera.Cli -c Release -r "$RID" --self-contained -p:PublishSingleFile=true -o "out/vera-$RID" -nologo -v q
 cp -r config "out/vera-$RID/"
 echo "■ out/vera-$RID/vera"
-# Desktop app (needs nuget.org): dotnet build src/Vera.App -c Release
+# build/build.sh --app also publishes the desktop app (needs nuget.org). The CLI travels with it in cli/, where its setup
+# wizard looks for it to schedule scans.
+if [[ "${1:-}" == "--app" ]]; then
+  dotnet publish src/Vera.App -c Release -r "$RID" --self-contained -o "out/vera-app-$RID" -nologo -v q
+  cp -r config "out/vera-app-$RID/"
+  mkdir -p "out/vera-app-$RID/cli" && cp "out/vera-$RID/vera" "out/vera-app-$RID/cli/"
+  echo "■ out/vera-app-$RID/VERA (with cli/vera)"
+fi

@@ -10,7 +10,9 @@ public static unsafe partial class Native
     public const int AT_FDCWD = -100, AT_SYMLINK_NOFOLLOW = 0x100, AT_STATX_DONT_SYNC = 0x4000;
     public const uint STATX_BASIC_STATS = 0x7ff, STATX_BTIME = 0x800;
     public const ulong STATX_ATTR_IMMUTABLE = 0x10, STATX_ATTR_APPEND = 0x20;
-    public const int O_RDONLY = 0, O_NONBLOCK = 0x800, O_NOFOLLOW = 0x20000, O_CLOEXEC = 0x80000, O_NOATIME = 0x40000;
+    public const int O_RDONLY = 0, O_NONBLOCK = 0x800, O_CLOEXEC = 0x80000, O_NOATIME = 0x40000;
+    /// <summary>0x20000 on x86-64, 0x8000 on ARM64 (the generic Linux value): the flag that stops open() following a link.</summary>
+    public static readonly int O_NOFOLLOW = RuntimeInformation.ProcessArchitecture is Architecture.Arm64 or Architecture.Arm ? 0x8000 : 0x20000;
     public const int EACCES = 13, EPERM = 1, ENODATA = 61, ENOTSUP = 95, ENOENT = 2, ELOOP = 40;
     public const ushort S_IFMT = 0xF000, S_IFDIR = 0x4000, S_IFREG = 0x8000, S_IFLNK = 0xA000;
 
@@ -25,6 +27,7 @@ public static unsafe partial class Native
     [DllImport("libc", SetLastError = true)] private static extern int close(int fd);
     [DllImport("libc", SetLastError = true)] private static extern nint readlink(byte* path, byte* buf, nint size);
     [DllImport("libc")] public static extern uint geteuid();
+    [DllImport("libc")] public static extern uint umask(uint mask);
     [DllImport("libc")] private static extern void setpwent();
     [DllImport("libc")] private static extern nint getpwent();
     [DllImport("libc")] private static extern void endpwent();

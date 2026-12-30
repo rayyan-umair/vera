@@ -12,6 +12,8 @@ DB="$OUT/vera.db"
 C="--db $DB --config config"
 BASE="--baseline lab/linux/baseline.build-vm.json"
 SCAN=(--root / --include /dev/shm --exclude '/home/claude/**' --exclude '/root/.nuget/**' --exclude '/root/.dotnet/**')
+# the home folder of whoever ran sudo holds this clone and its build output: the lab seeds nothing there
+[[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]] && SCAN+=(--exclude "/home/$SUDO_USER" --exclude "/home/$SUDO_USER/**")
 T="$OUT/transcripts"
 mkdir -p "$OUT"; find "$OUT" -mindepth 1 -maxdepth 1 ! -name site -exec rm -rf {} +   # keep the demo site
 mkdir -p "$OUT/bundles" "$T"
@@ -93,4 +95,6 @@ rec ask-hr-changes ask what changed in /srv/hr $C --host "$H"
 rec ask-win-network ask can John read Payroll over the network $C --host WIN-LAB-01
 rec rules rules
 rec scans scans $C
+# VERA writes owner-only files (umask 077) and this ran as root: hand the demo to whoever ran sudo, so the desktop app can open it
+[[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]] && chown -R "$SUDO_USER": "$OUT"
 echo "done: $OUT"

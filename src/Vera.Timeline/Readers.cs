@@ -61,9 +61,10 @@ public static class LinuxEventReader
             var psi = new ProcessStartInfo(file, args) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
             using var p = Process.Start(psi);
             if (p is null) return null;
-            var o = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(30000);
-            return p.ExitCode == 0 ? o : null;
+            var o = p.StandardOutput.ReadToEndAsync();
+            _ = p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit(60_000)) { try { p.Kill(true); } catch { } return null; }
+            return p.ExitCode == 0 ? o.GetAwaiter().GetResult() : null;
         }
         catch { return null; }
     }

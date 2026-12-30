@@ -118,8 +118,16 @@ public static class LinuxLabTests
     // (tool caches, the Android SDK), which made each of these scans take minutes there.
     private static readonly string[] Roots = { "/srv", "/home", "/opt/tools", "/usr/local/bin", "/etc", "/tmp", "/root" };
 
-    private static ScanData Collect() =>
-        new LinuxCollector(new LinuxCollectOptions { Roots = Roots.ToList(), Include = new() { "/dev/shm" }, CollectTimeline = false, Exclude = new() { "/home/claude/**", "/home/runner/**", "/tmp/vera-oracle-*/**", "/tmp/vera-oracle-*" } }).Collect();
+    // The home folder of whoever ran the tests (sudo sets SUDO_USER) holds the clone, build output and package caches:
+    // the lab seeds nothing there, so it is left out, like the CI runner's and the build VM's.
+    private static readonly string? Invoker = Environment.GetEnvironmentVariable("SUDO_USER") is { Length: > 0 } u && u != "root" ? "/home/" + u : null;
+
+    private static ScanData Collect()
+    {
+        var exclude = new List<string> { "/home/claude/**", "/home/runner/**", "/tmp/vera-oracle-*/**", "/tmp/vera-oracle-*" };
+        if (Invoker is not null) { exclude.Add(Invoker); exclude.Add(Invoker + "/**"); }
+        return new LinuxCollector(new LinuxCollectOptions { Roots = Roots.ToList(), Include = new() { "/dev/shm" }, CollectTimeline = false, Exclude = exclude }).Collect();
+    }
 
     private static RuleEngine.Result Analyze(ScanData d)
     {
@@ -173,10 +181,10 @@ public static class LinuxLabTests
         var roots = string.Join(" ", Roots.Append("/dev/shm"));
         var checks = new (string id, string cmd)[]
         {
-            ("setuid", $"find {roots} -xdev -path /home/claude -prune -o -path /home/runner -prune -o -path '/tmp/vera-oracle-*' -prune -o -type f -perm /6000 -print"),
-            ("world-writable", $"find {roots} -xdev -path /home/claude -prune -o -path /home/runner -prune -o -path '/tmp/vera-oracle-*' -prune -o \\( -type f -perm -0002 -o -type d -perm -0003 ! -perm -1000 \\) -print"),
-            ("unowned", $"find {roots} -xdev -path /home/claude -prune -o -path /home/runner -prune -o -path '/tmp/vera-oracle-*' -prune -o \\( -nouser -o -nogroup \\) -print"),
-            ("capabilities", $"getcap -r {roots} 2>/dev/null | grep -Ev '^/home/(claude|runner)/' | cut -d' ' -f1"),
+            ("setuid", $"find {roots} -xdev -path /home/claude -prune -o -path /home/runner -prune -o -path '/tmp/vera-oracle-*' -prune -o{(Invoker is null ? "" : $" -path {Invoker} -prune -o")} -type f -perm /6000 -print"),
+            ("world-writable", $"find {roots} -xdev -path /home/claude -prune -o -path /home/runner -prune -o -path '/tmp/vera-oracle-*' -prune -o{(Invoker is null ? "" : $" -path {Invoker} -prune -o")} \\( -type f -perm -0002 -o -type d -perm -0003 ! -perm -1000 \\) -print"),
+            ("unowned", $"find {roots} -xdev -path /home/claude -prune -o -path /home/runner -prune -o -path '/tmp/vera-oracle-*' -prune -o{(Invoker is null ? "" : $" -path {Invoker} -prune -o")} \\( -nouser -o -nogroup \\) -print"),
+            ("capabilities", $"getcap -r {roots} 2>/dev/null | grep -Ev '^/home/(claude|runner{(Invoker is null ? "" : "|" + Invoker[6..])})/' | cut -d' ' -f1"),
             ("hidden-in-temp", "find /tmp /var/tmp /dev/shm /srv -mindepth 1 -name '.*' 2>/dev/null"),
         };
         foreach (var (id, cmd) in checks)

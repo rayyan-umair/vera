@@ -102,6 +102,9 @@ public static class PackagingTests
             Assert.True(lines.Any(), $"{rel} copies the CLI into the app folder");
             foreach (var l in lines) Assert.Contains("/cli/", l.Replace('\\', '/'));
         }
+        // Linux: file names are case-sensitive there, but the app looks in cli/ on every platform
+        var sh = File.ReadAllLines(WindowsLabRuleTests.Root("build/build.sh")).Where(l => l.TrimStart().StartsWith("cp ") || l.Contains("&& cp ")).Where(l => l.Contains("vera-app")).ToList();
+        Assert.True(sh.Any(l => l.Contains("/cli/")), "build.sh puts the CLI in the app's cli/ folder");
     }
 }
 
