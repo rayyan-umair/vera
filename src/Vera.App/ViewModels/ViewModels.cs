@@ -603,7 +603,8 @@ public sealed class AnswerVm : Vm
         Question = a.Question;
         Understood = "Understood: " + a.Understood;
         Corrections = string.Join("   ·   ", a.Intent.Corrections);
-        Headline = a.Headline;
+        // the verdict is already shown beside the headline: "YES  Yes. John can…" reads twice
+        Headline = a.Verdict is { Length: > 0 } v && a.Headline.StartsWith(v + ". ", StringComparison.OrdinalIgnoreCase) ? a.Headline[(v.Length + 2)..] : a.Headline;
         Verdict = a.Verdict;
         foreach (var r in a.Rights) Rights.Add(new RightChip(r.Right switch { Right.ChangePermissions => "Change permissions", Right.TakeOwnership => "Take ownership", _ => r.Right.ToString() }, r.Allowed, r));
         PickRight = new Command(p => { if (p is RightChip c) Show(c); });

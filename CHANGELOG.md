@@ -31,6 +31,10 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reports, demo and desktop app use the minimal design: IBM Plex, black, grey and one blue; red and amber only for warnings.
 
 ### Fixed
+- Desktop app, Findings: the ID, rule and rating of each row had no column and were drawn on top of each other; the rating is now coloured like the rest of the app, and the plan/remediate/close controls wrap in a narrow window.
+- Desktop app, Ask: the verdict was shown twice ("YES  Yes. John can…").
+- A right nothing grants is explained by what the account does have: "The most John gets here is Modify, through Payroll-Access. That does not include changing permissions…", instead of "No ACE grants this right".
+- The Linux lab test ignores leftover `/tmp/vera-oracle-*` folders from an interrupted test run.
 - **Desktop app: Ask VERA closed the app.** Its buttons used binding casts (`$parent[…].((vm:AskVm)DataContext)`) that only compiled bindings support; the app uses reflection bindings. The casts are gone. Every button, page load and host switch now reports errors under the page title and in `%LOCALAPPDATA%\VERA\vera-app.log` instead of closing the window, and start-up failures are logged too.
 - Desktop app: "Fixes verified" counted closed findings (12 in the lab instead of 9) and every host instead of the selected one. The app opens maximised on screens smaller than its default size, the header no longer clips on narrow windows, and it says so when settings are switched off by `VERA_SETTINGS=none`.
 - **Verified means verified, everywhere.** The register now answers "open" and "was verified" once (`FindingRegister.IsOpen`, `WasVerified`): a finding closed by a person after VERA verified it counts as a fix; one VERA closed as no longer applying does not. The dashboard, executive summary, `vera findings`, Ask and notifications all use it; accepted risks no longer count as open in some places and not others.

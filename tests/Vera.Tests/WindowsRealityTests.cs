@@ -104,3 +104,19 @@ public static class PackagingTests
         }
     }
 }
+
+public static class DeniedRightExplanationTests
+{
+    [Test]
+    public static void A_right_nothing_grants_is_explained_by_what_the_account_does_have()
+    {
+        var d = WindowsLab.Build(1);
+        var r = Vera.Engine.Access.WindowsAccess.Evaluate(d, WindowsLab.John, @"C:\Lab\Finance\Payroll", false);
+        var cp = r.Rights[Right.ChangePermissions];
+        Assert.False(cp.Allowed);
+        Assert.Contains("Modify", cp.Reason);
+        Assert.Contains("Payroll-Access", cp.Reason);
+        Assert.Contains("does not include changing permissions", cp.Chain.Last());
+        Assert.False(cp.Reason.Contains("ACE"), "no jargon");
+    }
+}

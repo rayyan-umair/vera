@@ -265,7 +265,35 @@ public static class WindowsAccess
                     Chain = ChainFor(d, id, e, d.Get(from ?? obj.Path) ?? obj)
                 };
             }
-        return new AccessDecision { Right = right, Allowed = false, Reason = "No ACE grants this right (undecided rights are denied)", Chain = new() { id.Name } };
+        // Nothing grants it and nothing denies it. Say what the account does have here, and why that falls short.
+        var what = right switch
+        {
+            Right.ChangePermissions => "changing permissions",
+            Right.TakeOwnership => "taking ownership",
+            Right.Delete => "deleting",
+            Right.Write => "writing",
+            Right.Execute => "running or traversing",
+            Right.Modify => "modifying",
+            _ => "reading"
+        };
+        var best = Enumerable.Range(0, 32).Where(i => (ev.Granted & (1u << i)) != 0).Select(i => ev.Decider[i])
+                             .Where(e => e is not null && e.Kind != EntryKind.Deny).GroupBy(e => e!).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key;
+        if (best is null)
+            return new AccessDecision
+            {
+                Right = right, Allowed = false, DecidingPath = obj.Path, Chain = new() { id.Name, "no permission entry on this object applies" },
+                Reason = $"No permission entry on {obj.Path} applies to {id.Name} or any group it belongs to, and Windows denies whatever no entry grants."
+            };
+        var bestFrom = InheritedFrom(d, obj, best);
+        var chain = ChainFor(d, id, best, d.Get(bestFrom ?? obj.Path) ?? obj);
+        chain.Add($"{FileRights.Describe(best.Bits)} does not include {what}");
+        return new AccessDecision
+        {
+            Right = right, Allowed = false, Decider = best, DecidingPath = bestFrom ?? obj.Path, Chain = chain,
+            Reason = $"The most {id.Name} gets here is {FileRights.Describe(best.Bits)}, through {d.NameOf(best.PrincipalId)}" +
+                     (best.IsInherited ? $" (inherited from {bestFrom ?? "a parent"})" : " (explicit)") +
+                     $". That does not include {what}, no other entry grants it, and Windows denies whatever no entry grants."
+        };
     }
 
     private static List<string> ChainFor(ScanData d, WinIdentity id, PermissionEntry? e, FsObject at)

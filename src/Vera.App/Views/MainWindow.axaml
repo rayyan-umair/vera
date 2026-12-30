@@ -317,12 +317,12 @@
           <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}">
             <ListBox.ItemTemplate>
               <DataTemplate>
-                <Grid ColumnDefinitions="72,48,110,*,150" Margin="0,3">
-                  <TextBlock Classes="mono muted" Text="{Binding Id}" />
-                  <TextBlock Classes="mono" Text="{Binding Rule}" />
-                  <TextBlock FontWeight="SemiBold" Text="{Binding Rating}" />
-                  <TextBlock Grid.Column="3" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Grid.Column="4" Classes="muted" HorizontalAlignment="Right" Text="{Binding Status}" />
+                <Grid ColumnDefinitions="64,96,44,*,Auto" Margin="0,3">
+                  <TextBlock Classes="mono muted" VerticalAlignment="Center" Text="{Binding Id}" />
+                  <Border Grid.Column="1" Classes="rating" Classes.Critical="{Binding IsCritical}" Classes.High="{Binding IsHigh}" Classes.Medium="{Binding IsMedium}" Classes.Low="{Binding IsLow}" HorizontalAlignment="Left" VerticalAlignment="Center"><TextBlock Text="{Binding Rating}" /></Border>
+                  <TextBlock Grid.Column="2" Classes="mono muted" VerticalAlignment="Center" Text="{Binding Rule}" />
+                  <TextBlock Grid.Column="3" Margin="0,0,12,0" VerticalAlignment="Center" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+                  <TextBlock Grid.Column="4" Classes="muted" VerticalAlignment="Center" HorizontalAlignment="Right" Text="{Binding Status}" />
                 </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
@@ -347,13 +347,13 @@
               <TextBlock TextWrapping="Wrap" Text="{Binding Recommendation}" />
               <Border Classes="code"><SelectableTextBlock Classes="mono" TextWrapping="Wrap" Text="{Binding Remediation}" /></Border>
               <TextBlock Classes="muted" FontSize="12" Text="Generated for copying. VERA never runs commands." />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBox Width="170" Watermark="Owner" Text="{Binding OwnerInput}" />
-                <TextBox Width="120" Watermark="2027-01-31" Text="{Binding DueInput}" />
-                <Button Content="Plan" Command="{Binding Plan}" />
-                <Button Content="Mark remediated" Command="{Binding Remediated}" />
-                <Button Content="Close" Command="{Binding Close}" />
-              </StackPanel>
+              <WrapPanel>
+                <TextBox Width="170" Margin="0,0,8,8" Watermark="Owner" Text="{Binding OwnerInput}" />
+                <TextBox Width="120" Margin="0,0,8,8" Watermark="2027-01-31" Text="{Binding DueInput}" />
+                <Button Margin="0,0,8,8" Content="Plan" Command="{Binding Plan}" />
+                <Button Margin="0,0,8,8" Content="Mark remediated" Command="{Binding Remediated}" />
+                <Button Margin="0,0,8,8" Content="Close" Command="{Binding Close}" />
+              </WrapPanel>
               <TextBlock Foreground="{DynamicResource Critical}" Text="{Binding Error}" TextWrapping="Wrap" />
               <TextBlock Classes="kicker" Text="HISTORY" />
               <ItemsControl ItemsSource="{Binding History}">
