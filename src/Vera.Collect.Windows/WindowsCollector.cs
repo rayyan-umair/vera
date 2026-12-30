@@ -240,8 +240,9 @@ public sealed class WindowsCollector
             {
                 do
                 {
-                    if (fd.cFileName is "." or "..") continue;
+                    if (fd.cFileName is "." or ".." or null or "") continue;
                     var path = PathUtil.Combine(dir, fd.cFileName);
+                    if (string.Equals(path, dir, StringComparison.OrdinalIgnoreCase)) continue;   // never walk a folder into itself
                     if (_o.Exclude.Any(x => path.StartsWith(x, StringComparison.OrdinalIgnoreCase))) continue;
                     var size = ((long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
                     AddObject(path, fd.dwFileAttributes, size, fd.ftLastWriteTime, depth + 1, false, fd.ftCreationTime);

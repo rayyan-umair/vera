@@ -4,6 +4,9 @@
     <Description>Windows collector: security descriptors, SACLs (backup mode), streams, shares, local users and groups, audit policy. Read-only. Win32 P/Invoke only.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Vera.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Vera.Core\Vera.Core.csproj" />
     <ProjectReference Include="..\Vera.Timeline\Vera.Timeline.csproj" />
   </ItemGroup>

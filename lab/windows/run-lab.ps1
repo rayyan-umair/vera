@@ -33,13 +33,16 @@ New-Item -ItemType Directory -Force (Join-Path $Out 'bundles'), $T | Out-Null
 function V([string]$name) {
     # Windows PowerShell turns any stderr line from a program into an error, and this script stops on errors.
     # VERA writes progress and warnings there, so success is judged by its exit code alone.
+    # Each line is shown and saved as it arrives, so a slow step is visible while it runs.
     $ErrorActionPreference = 'Continue'
     $rest = $args
-    $text = & $Vera @rest --db $db --config $cfg 2>&1 | Out-String
+    $file = Join-Path $T "$name.txt"
+    Set-Content -Path $file -Value "> vera $($rest -join ' ')"
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    & $Vera @rest --db $db --config $cfg 2>&1 | ForEach-Object { $line = "$_"; Write-Host $line; Add-Content -Path $file -Value $line }
     $code = $LASTEXITCODE
-    Set-Content -Path (Join-Path $T "$name.txt") -Value ("> vera $($rest -join ' ')`r`n" + $text)
-    Write-Host $text
-    if ($code -ne 0) { throw "vera $($rest[0]) failed with exit code $code (see $T\$name.txt)" }
+    Write-Host ("   ({0} took {1:N1} s)" -f $rest[0], $sw.Elapsed.TotalSeconds) -ForegroundColor DarkGray
+    if ($code -ne 0) { throw "vera $($rest[0]) failed with exit code $code (see $file)" }
 }
 
 Say 'seed the lab'

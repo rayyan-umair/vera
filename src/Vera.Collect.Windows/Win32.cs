@@ -10,7 +10,9 @@ internal static class Win32
     public const uint FILE_ATTRIBUTE_READONLY = 0x1, FILE_ATTRIBUTE_HIDDEN = 0x2, FILE_ATTRIBUTE_SYSTEM = 0x4, FILE_ATTRIBUTE_DIRECTORY = 0x10,
         FILE_ATTRIBUTE_REPARSE_POINT = 0x400, FILE_ATTRIBUTE_ENCRYPTED = 0x4000;
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    // FILETIME and LUID are pairs of DWORDs (4-byte aligned). Declared as long they would get 8-byte alignment and
+    // padding Windows does not have, shifting every later field: Pack = 4 keeps the native layout (tests check the offsets).
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)]
     public struct WIN32_FIND_DATA
     {
         public uint dwFileAttributes;
@@ -47,7 +49,7 @@ internal static class Win32
     [DllImport("advapi32.dll", SetLastError = true)] public static extern bool OpenProcessToken(nint process, uint access, out nint token);
     [DllImport("kernel32.dll")] public static extern nint GetCurrentProcess();
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool LookupPrivilegeValueW(string? system, string name, out long luid);
-    [StructLayout(LayoutKind.Sequential)] public struct TOKEN_PRIVILEGES { public uint Count; public long Luid; public uint Attributes; }
+    [StructLayout(LayoutKind.Sequential, Pack = 4)] public struct TOKEN_PRIVILEGES { public uint Count; public long Luid; public uint Attributes; }
     [DllImport("advapi32.dll", SetLastError = true)] public static extern bool AdjustTokenPrivileges(nint token, bool disableAll, ref TOKEN_PRIVILEGES newState, int len, nint prev, nint retLen);
     [DllImport("kernel32.dll")] public static extern bool CloseHandle(nint h);
 
