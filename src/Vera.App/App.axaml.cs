@@ -36,6 +36,13 @@ public static class Program
         // anything that still escapes is written down before the process ends
         AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) AppErrors.Log(ex, "unhandled"); };
         TaskScheduler.UnobservedTaskException += (_, e) => { AppErrors.Log(e.Exception, "background task"); e.SetObserved(); };
+        // over SSH there is no screen: say so plainly instead of crashing in the windowing layer
+        if (OperatingSystem.IsLinux() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")) && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
+        {
+            Console.Error.WriteLine("The VERA desktop app needs a graphical session (no DISPLAY or WAYLAND_DISPLAY here, for example over SSH).");
+            Console.Error.WriteLine("Start it from the desktop, or use the command-line program: cli/vera findings, cli/vera ask \"who can become root\".");
+            Environment.Exit(1);
+        }
         try { AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace().StartWithClassicDesktopLifetime(args); }
         catch (Exception ex) { AppErrors.Log(ex, "VERA desktop"); throw; }
     }

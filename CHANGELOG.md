@@ -31,6 +31,8 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reports, demo and desktop app use the minimal design: IBM Plex, black, grey and one blue; red and amber only for warnings.
 
 ### Fixed
+- Desktop app, dark mode: primary buttons ("Open setup", "Ask") had white text on a light grey button; the text now takes the theme's paper colour.
+- Desktop app on Linux without a screen (over SSH): a plain message pointing to the command-line program, instead of an X11 crash.
 - **Linux: a named pipe or symlink called `authorized_keys` could hang or redirect a root scan.** SSH key files are in users' own home folders; they were read with a call that follows links and blocks on a pipe. VERA now reads only regular files, without following links, non-blocking and capped at 1 MB, and reports anything else. Tested.
 - **Linux: separate disks were skipped.** "One file system" left a separate `/home`, `/srv` or `/data` partition (and every btrfs subvolume, as on Fedora) recorded but never scanned. Mount points on local disk file systems are now entered; network shares, snaps, container overlays, pseudo file systems and tmpfs other than the temp folders are recorded, not entered. Tested.
 - Linux: files VERA creates (databases, bundles, evidence, signing keys) are owner-only from the moment they exist (umask 077); before, a root scan's database was readable by every account, and a new signing key was briefly world-readable.
