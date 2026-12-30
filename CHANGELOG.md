@@ -31,6 +31,7 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reports, demo and desktop app use the minimal design: IBM Plex, black, grey and one blue; red and amber only for warnings.
 
 ### Fixed
+- The desktop app's fonts are now part of the repository (IBM Plex, OFL 1.1, licence included), so building needs nothing from the network. The old download script failed on Windows PowerShell 5.1 and reported success anyway. `build/update-fonts.py` refreshes them from IBM's npm packages, reproducibly.
 - SSH key findings (R18) now respect baselines, like the other rules.
 - On GitHub's runner, the Linux lab tests load `lab/linux/baseline.github-runner.json`: the runner image's own setup (a world-writable `/usr/local/bin` and the tools in it, password-less sudo for its accounts, default ACLs under `/home` and `/opt`, SSH keys of the image's own accounts) is accepted, as an organisation would baseline a build server. A test checks it hides none of the lab's seeded problems.
 - Linux lab tests scan only the folders the lab seeds. Whole `/opt` and `/usr/local` hold millions of files on a GitHub runner, which made CI take many minutes.

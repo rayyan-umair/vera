@@ -1,12 +1,13 @@
 # Fonts
 
-VERA uses the IBM Plex family (SIL OFL 1.1):
+VERA uses the IBM Plex family, © IBM Corp., under the SIL Open Font License 1.1 (`OFL.txt` in this folder).
 
-| Role | Typeface | Used for |
+| Role | Typeface | Files |
 | --- | --- | --- |
-| Text and headings | IBM Plex Sans | The whole interface |
-| Figures | IBM Plex Sans Condensed SemiBold | Large numbers on the dashboard and in reports |
-| Data | IBM Plex Mono | Paths, permissions, SIDs, hashes, commands |
+| Text and headings | IBM Plex Sans | `IBMPlexSans-Regular/Medium/SemiBold/Bold.ttf` |
+| Figures | IBM Plex Sans Condensed SemiBold | `IBMPlexSansCondensed-SemiBold.ttf` |
+| Data | IBM Plex Mono | `IBMPlexMono-Regular/Medium.ttf` |
 
-Run `build/fetch-fonts.sh` (or `build/fetch-fonts.ps1`) to download them into this folder before building the app.
-Without them the app falls back to Segoe UI / Cantarell / system monospace with the same roles.
+The files are kept in the repository so the app builds offline and the same everywhere. They are converted, unchanged
+in design, from IBM's own npm packages (`@ibm/plex-sans` 2.0.0, `@ibm/plex-sans-condensed` 3.0.0, `@ibm/plex-mono` 2.5.0)
+by `build/update-fonts.py`. Run that only to move to a newer Plex release.

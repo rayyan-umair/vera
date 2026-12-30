@@ -187,6 +187,6 @@ A hyphenated tag such as `v0.4.0-rc.1` is published as a pre-release. The workfl
 
 Proprietary. © 2026 Rayyan Umair. All rights reserved. See [LICENSE](LICENSE).
 
-IBM Plex Sans and IBM Plex Mono are SIL OFL 1.1, fetched by `build/fetch-fonts.ps1` or `build/fetch-fonts.sh`. ISO 27001 control titles are paraphrased; buy the standard for the normative text.
+IBM Plex Sans, Sans Condensed and Mono are © IBM Corp., SIL OFL 1.1, and ship with the desktop app (`src/Vera.App/Assets/Fonts`, licence in `OFL.txt`). ISO 27001 control titles are paraphrased; buy the standard for the normative text.
 
 *Rayyan Umair · rayyanxumair@gmail.com · github.com/rayyan-umair/vera*

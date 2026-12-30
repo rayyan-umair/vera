@@ -30,7 +30,6 @@ evidence-*/
 config/ai.local.json
 
 # fonts are downloaded by build/fetch-fonts.* (licence travels with the download)
-src/Vera.App/Assets/Fonts/*.ttf
 
 # settings and secrets written by vera setup (never commit them)
 settings.json
