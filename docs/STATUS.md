@@ -68,8 +68,8 @@ The kernel comparison found one real-world subtlety the textbook algorithm misse
 
 - Effective access is a model, validated against the OS (the Linux kernel here; Windows Authz in the Windows CI job). It does not evaluate SELinux or AppArmor (results are labelled DAC only when either is enforcing), Windows claims or Dynamic Access Control, or process capabilities.
 - History depends on auditing. VERA reports what was never recorded as a gap, not as "nothing happened".
-- **Active Directory:** domain accounts in permissions are resolved by name, but membership of domain groups is not yet expanded (VERA reads local groups). On domain-joined file servers, access through AD groups can be incomplete. Reading `tokenGroups` from AD is the next feature.
-- No installer or code signing yet: self-contained builds, so Windows shows a SmartScreen warning on first run.
+- **Active Directory:** domain accounts in permissions are resolved by name, but membership of domain groups is not expanded (VERA reads local groups). On domain-joined file servers, access through AD groups can be incomplete, and answers about domain accounts say so.
+- No installer or code signing: self-contained builds, so Windows shows a SmartScreen warning on first run.
 - Tested end to end on Windows Server 2025 and Ubuntu 24.04. Windows 10/11 and Red Hat/Fedora share the code paths but have not been run.
 - What testing on real machines found, and why the tests missed it: [CASE-STUDY.md](CASE-STUDY.md).
 - Timestamps can be altered by anyone with write access; the Timeline labels them Approximate.

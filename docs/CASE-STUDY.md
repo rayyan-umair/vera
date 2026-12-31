@@ -3,7 +3,7 @@
   CASE-STUDY.md - Why VERA exists, how it was built, how it was proven, and what real machines taught it
 
   Author  : Rayyan Umair
-  Updated : 2026-12-30
+  Updated : 2026-12-31 (VERA 0.4.1)
 -->
 
 # Case study: VERA
@@ -44,7 +44,7 @@ collector  →  sealed bundle  →  SQLite store  →  rules + access engines  �
  statx/xattr)   table, ECDSA)     no packages)      tested on any OS)          only VERA verifies)     signed SHA256SUMS)
 ```
 
-- **14 projects, about 12,000 lines of C# on .NET 10**, one desktop app (Avalonia) for Windows and Linux, a command line, and a browser setup wizard.
+- **14 projects, about 13,000 lines of C# on .NET 10**, one desktop app (Avalonia) for Windows and Linux, a command line, and a browser setup wizard.
 - **No third-party packages in the audit path.** SQLite is called through the operating system's own library, descriptors are parsed in pure C#, and the only package dependency is the desktop UI. Nothing to patch in the part that produces evidence.
 - **The engines make no OS calls**, so the Windows access engine is tested on Linux and the other way round, from recorded scans and fixtures.
 
@@ -53,9 +53,10 @@ collector  →  sealed bundle  →  SQLite store  →  rules + access engines  �
 Unit tests check what the author expected. VERA's main tests check against something the author does not control: the operating system itself.
 
 - **Kernel oracle (Linux).** Random trees of modes, owners, POSIX ACLs, masks and sticky bits are built on disk, collected by the real collector, evaluated by VERA, and compared with `access(2)` run as real accounts: **11,112 checks, 0 disagreements**. It found a rule the textbook algorithm misses: with an empty ACL mask, Linux ignores the ACL and checks the mode bits.
-- **Authz oracle (Windows).** Random security descriptors are evaluated by VERA and by Windows' own `AuthzAccessCheck`. It found that generic rights on an ACE that applies to the object grant nothing (Windows maps them only on inheritance).
+- **Authz oracle (Windows).** Random security descriptors are evaluated by VERA and by Windows' own `AuthzAccessCheck`: **2,500 descriptors, 0 disagreements**. It found that generic rights on an ACE that applies to the object grant nothing (Windows maps them only on inheritance).
 - **Two labs, exact results.** Scripts seed one problem per rule plus negative controls on a disposable VM. The tests require *exactly* the seeded findings: nothing missing, nothing extra.
 - **123 automated tests**, run on Linux and Windows in CI, plus the full end-to-end lab on real virtual machines.
+- **The desktop app tests itself.** `VERA scan.db --self-test` opens every page and asks every example question, on both platforms, in CI and on the VMs.
 
 ## What real machines taught it
 
@@ -71,8 +72,20 @@ The most valuable phase was running VERA on a real Windows Server 2025 VM and a 
 | A user could hang a nightly root scan | `authorized_keys` was read with a call that follows links and blocks on a named pipe. | Regular files only, no link following, non-blocking, size-capped; tested with a pipe and a link. |
 | Separate disks were never scanned | "Stay on one file system" skipped a separate `/home` or `/srv`, and every btrfs subvolume. | Local disk file systems are entered; network, snap, container and pseudo mounts are not. |
 | A root scan's database was readable by every user | Files were created with the default umask. | Everything VERA writes is owner-only from creation; the scheduled service is sandboxed by systemd. |
+| A folder nobody audited counted as audited | The VM had been rebooted since an earlier run, so the audit service had compiled that run's rule into a file. The rule was not loaded, but VERA believed the file. | VERA asks the kernel which rules are in force and reads the files only when it cannot. *A configuration file says what was intended, not what is true.* |
 
 Sixteen rounds of fixes came out of this phase. The pattern was consistent: the logic was right, and the seams were wrong: where managed code meets native memory, where scripts meet file systems, and where a status word meets the promise behind it.
+
+## The final review: attacking the word "Verified"
+
+With everything passing on both machines, the last step was to reread the whole codebase with one question: **how could VERA say "Verified" when nothing was fixed?** There were still ways, and version 0.4.1 closes them:
+
+- **Importing an old scan** could verify a finding or reopen one. Old scans are now kept for history and change nothing.
+- **Changing the policy instead of the system** (a new baseline entry, a lower classification) made findings vanish. They are now closed as *not a fix*, which VERA works out by running the rules again without the exceptions.
+- **Moving a sudo rule to another line** looked like one problem fixed and another found. The finding now follows the rule.
+- **Data that could not be read completely** (a listing that stopped early, a domain controller that did not answer) could look like something removed. It is now recorded as unreadable, and nothing that depends on it is verified.
+
+The same review found that an evidence pack with its signature stripped still passed a check against a trusted key, and that domain groups were reported as individual people. Each fix in the engines and the command line has a regression test.
 
 ## Results
 
@@ -81,7 +94,7 @@ On the Windows Server 2025 lab, one command seeds the lab, scans, classifies, an
 - **21 findings** on the first pass, exactly the seeded set.
 - **9 Verified**, exactly the nine fixes applied.
 - **3 closed as "no longer applies, not a fix"** after classification, instead of falsely verified.
-- **Evidence pack intact**, signature verified.
+- **Evidence pack intact**, signed and verified against the given key.
 
 On the Ubuntu 24.04 lab demo (two hosts in one register): **48 findings, 17 verified fixes, 2 claimed fixes refused** because the condition was still there, **1 time-limited risk acceptance**, evidence intact. On the build machine, a full root file system (about 320,000 objects) is collected and analysed in under six seconds.
 
@@ -90,8 +103,8 @@ On the Ubuntu 24.04 lab demo (two hosts in one register): **48 findings, 17 veri
 
 ## Limits, stated plainly
 
-- **Active Directory.** VERA reads local users and groups and resolves domain accounts that appear in permissions, but does not yet expand membership of domain groups. On domain-joined file servers, effective access through AD groups can be incomplete. This is the next feature.
-- **Packaging.** Self-contained builds for Windows and Linux; no installer (MSI, `.deb`) or code signing yet, so Windows shows a SmartScreen warning.
+- **Active Directory.** VERA reads local users and groups and resolves domain accounts that appear in permissions, but does not yet expand membership of domain groups. On domain-joined file servers, effective access through AD groups can be incomplete, and VERA says so in the answer.
+- **Packaging.** Self-contained builds for Windows and Linux; no installer or code signing, so Windows shows a SmartScreen warning.
 - **Tested platforms.** Windows Server 2025 and Ubuntu 24.04 end to end. Windows 10/11 and Red Hat/Fedora share the same code paths but have not been run.
 
 ## Stack
