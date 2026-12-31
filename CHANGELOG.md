@@ -30,6 +30,7 @@ A full review of every part after 0.4.0, with a test for each engine and command
 - Scans run by the systemd timer saw `/usr` as read-only and answered access questions accordingly.
 - Files are matched to their packages on Red Hat, Fedora and SUSE; the query was refused by rpm.
 - sudoers: aliases work across files and inside each other, tags apply per command, and `Defaults !authenticate` counts.
+- Audit rules count only when the kernel has them loaded. A rule left in a file but not in force made a folder look audited.
 - Very large ACLs are read whole; audit rules that say `never` are not counted as auditing; log lines without a year use local time and the right year; OpenSSH 9.8 and later logins are recognised.
 
 ### Fixed: evidence, command line and storage

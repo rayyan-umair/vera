@@ -341,6 +341,16 @@ public static class CollectorEdgeTests
     }
 
     [Test]
+    public static void An_audit_rule_that_is_not_loaded_does_not_count()
+    {
+        const string files = "-w /srv/pay -p wa -k pay\n-w /srv/hr -p wa -k hr";
+        string Watched(string? live) => string.Join(",", Parsers.ParseAuditRules(Parsers.AuditRulesInForce(live, files)).Select(w => w.Path));
+        Assert.Equal("/srv/hr", Watched("-w /srv/hr -p wa -k hr\n"), "the kernel's list decides");
+        Assert.Equal("", Watched("No rules\n"), "nothing loaded, nothing audited");
+        Assert.Equal("/srv/pay,/srv/hr", Watched(null), "the files are the best answer when the kernel cannot be asked");
+    }
+
+    [Test]
     public static void A_huge_acl_is_read_whole()
     {
         if (!OperatingSystem.IsLinux()) throw new SkipException("Linux only");

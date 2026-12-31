@@ -256,11 +256,12 @@ public sealed class LinuxCollector
         if (Directory.Exists(E("/etc/audit")) && conf is null && !_root && File.Exists(E("/etc/audit/auditd.conf"))) a.ConfigReadable = false;
         a.LogCapacityBytes = conf is null ? (a.Installed ? Parsers.AuditCapacity("") : 0) : Parsers.AuditCapacity(conf);
         var rules = new StringBuilder();
+        string? live = null;
         if (SafeRead(E("/etc/audit/audit.rules")) is { } ar) rules.AppendLine(ar);
         var rd = E("/etc/audit/rules.d");
         if (Directory.Exists(rd)) foreach (var f in Directory.GetFiles(rd, "*.rules")) if (SafeRead(f) is { } t) rules.AppendLine(t);
-        if (a.Enabled && _root && _o.EtcRoot.Length == 0 && Run("auditctl", "-l") is { } live) rules.AppendLine(live);
-        a.Watches = Parsers.ParseAuditRules(rules.ToString()).GroupBy(w => w.Path + w.Perms).Select(g => g.First()).ToList();
+        if (a.Enabled && _root && _o.EtcRoot.Length == 0 && Run("auditctl", "-l") is { } l) live = l;
+        a.Watches = Parsers.ParseAuditRules(Parsers.AuditRulesInForce(live, rules.ToString())).GroupBy(w => w.Path + w.Perms).Select(g => g.First()).ToList();
         var storage = Parsers.JournalStorage((SafeRead(E("/etc/systemd/journald.conf")) ?? "") + "\n" +
             string.Join("\n", Directory.Exists(E("/etc/systemd/journald.conf.d")) ? Directory.GetFiles(E("/etc/systemd/journald.conf.d"), "*.conf").Select(f => SafeRead(f) ?? "") : Array.Empty<string>()));
         a.JournalPersistent = storage switch { "persistent" => true, "volatile" or "none" => false, _ => Directory.Exists(E("/var/log/journal")) };

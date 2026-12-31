@@ -34,7 +34,7 @@ An honest account of what has been built, what has actually run and where, and w
 
 Measured on the Ubuntu 24.04 VM VERA was built on (2 vCPU), with the Linux lab seeded:
 
-- **122 tests pass** as root on Ubuntu 24.04, 1 skipped (the Windows Authz test, which runs on Windows). As an ordinary user the root-only and lab tests skip: 115 pass, 0 fail.
+- **123 tests pass** as root on Ubuntu 24.04, 1 skipped (the Windows Authz test, which runs on Windows). As an ordinary user the root-only and lab tests skip: 116 pass, 0 fail.
 - **11,112 access checks against the Linux kernel, 0 disagreements.** Random trees of modes, owners, POSIX ACLs, masks and sticky bits are built on disk, collected, evaluated by VERA, and compared with `access(2)` run as real accounts.
 - **Full root file system: about 320,000 objects collected in 2–3 s warm**, and a complete `vera scan` (collect, sign-ready bundle, database, 21 rules) in **under 6 s**. They share **84 unique permission sets**, which is why VERA stores each set once.
 - **`vera ask` answers in 1–30 ms** once the scan is loaded (the interactive `vera ask` keeps it loaded).

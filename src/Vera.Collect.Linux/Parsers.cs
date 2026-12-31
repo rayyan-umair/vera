@@ -347,6 +347,12 @@ public static class Parsers
     }
 
     // ───── auditd ─────
+    /// <summary>
+    /// What the kernel audits now, when it could be asked; the rule files only otherwise. A rule in a file that is not
+    /// loaded (removed since the last start, or never loaded) records nothing, so it must not make a folder look audited.
+    /// </summary>
+    public static string AuditRulesInForce(string? live, string files) => live ?? files;
+
     public static List<AuditWatch> ParseAuditRules(string text)
     {
         var list = new List<AuditWatch>();

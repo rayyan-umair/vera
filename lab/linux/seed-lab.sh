@@ -117,6 +117,8 @@ cat > /etc/audit/rules.d/vera-lab.rules <<'EOF'
 -w /srv/finance/audit -p wa -k vera-audit
 -w /etc/sudoers.d -p wa -k vera-sudoers
 EOF
+# auditd compiles rules.d into audit.rules when it starts: after a reboot that copy still holds an earlier run's fix for payroll
+command -v augenrules >/dev/null && augenrules >/dev/null 2>&1 || true
 if command -v auditctl >/dev/null; then
   pgrep -x auditd >/dev/null || auditd 2>/dev/null || true
   auditctl -e 1 >/dev/null 2>&1 || true
