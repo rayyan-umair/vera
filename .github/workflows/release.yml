@@ -16,7 +16,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - id: v
         name: tag must match <Version> in Directory.Build.props and have a CHANGELOG entry
         shell: bash
@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with: { dotnet-version: '10.0.x' }
       - run: sudo apt-get update && sudo apt-get install -y acl libcap2-bin openssh-client
@@ -63,7 +63,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with: { dotnet-version: '10.0.x' }
       - run: dotnet build tests/Vera.Tests -c Release
@@ -93,7 +93,7 @@ jobs:
       id-token: write        # build provenance (public repositories)
       attestations: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: { path: dist, merge-multiple: true }
       - name: checksums
@@ -108,7 +108,7 @@ jobs:
           rm -f /tmp/release.pem
       - name: build provenance (public repositories only)
         if: github.event.repository.visibility == 'public'
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with: { subject-path: 'dist/*.zip, dist/*.tar.gz' }
       - name: release notes from CHANGELOG.md
         run: |
