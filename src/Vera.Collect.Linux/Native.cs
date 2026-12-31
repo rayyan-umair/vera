@@ -96,7 +96,12 @@ public static unsafe partial class Native
             while (true)
             {
                 var ent = readdir64(dir);
-                if (ent == null) break;
+                if (ent == null)
+                {
+                    // null means "end" or "failed": errno (cleared before each call) tells them apart
+                    if (Marshal.GetLastPInvokeError() is var re and not 0) return re;
+                    break;
+                }
                 var name = ent + 19;
                 var len = 0;
                 while (len < 256 && name[len] != 0) len++;
@@ -123,8 +128,15 @@ public static unsafe partial class Native
         fixed (byte* pp = p) fixed (byte* pn = zname)
         {
             var r = lgetxattr(pp, pn, buf, 4096);
+            if (r >= 0) return new ReadOnlySpan<byte>(buf, (int)r).ToArray();
+            errno = Marshal.GetLastPInvokeError();
+            if (errno != 34 /* ERANGE */) return null;
+            // an ACL with more than about 500 entries: read it whole (64 KB is the kernel's limit)
+            errno = 0;
+            var big = new byte[65536];
+            fixed (byte* pb = big) r = lgetxattr(pp, pn, pb, big.Length);
             if (r < 0) { errno = Marshal.GetLastPInvokeError(); return null; }
-            return new ReadOnlySpan<byte>(buf, (int)r).ToArray();
+            return big.AsSpan(0, (int)r).ToArray();
         }
     }
 

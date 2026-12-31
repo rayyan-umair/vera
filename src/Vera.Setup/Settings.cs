@@ -38,7 +38,7 @@ public sealed class VeraSettings
 
     public static VeraSettings Load(string path) => FromJson(File.ReadAllText(path));
 
-    /// <summary>The settings in effect: --settings, then VERA_SETTINGS, then the user's file, then the machine's. Null when none exists.</summary>
+    /// <summary>The settings in effect: --settings, then VERA_SETTINGS, then the user's file, then the machine's (the machine's first when elevated). Null when none exists.</summary>
     public static (VeraSettings settings, string path)? Find(string? explicitPath = null)
     {
         var p = SetupPaths.Locate(explicitPath);
@@ -177,6 +177,14 @@ public static class SetupPaths
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "VERA")
         : "/etc/vera";
 
+    /// <summary>VERA was set up for the whole computer, and this process may not read that setup (it needs administrator or root).</summary>
+    public static bool MachineSetupLocked()
+    {
+        if (Elevated || !Directory.Exists(MachineDir)) return false;
+        try { Directory.EnumerateFileSystemEntries(MachineDir).Any(); return false; }
+        catch (UnauthorizedAccessException) { return true; }
+    }
+
     public static string UserDir => OperatingSystem.IsWindows()
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VERA")
         : Path.Combine(Environment.GetEnvironmentVariable("XDG_CONFIG_HOME") is { Length: > 0 } x ? x : Path.Combine(Home, ".config"), "vera");
@@ -199,8 +207,9 @@ public static class SetupPaths
         if (explicitPath is "none") return null;
         if (explicitPath is { Length: > 0 }) return File.Exists(explicitPath) ? explicitPath : throw new FileNotFoundException($"No settings file at {explicitPath}");
         if (Environment.GetEnvironmentVariable("VERA_SETTINGS") is { Length: > 0 } env)
-            return env.Equals("none", StringComparison.OrdinalIgnoreCase) ? null : File.Exists(env) ? env : null;
-        foreach (var d in new[] { UserDir, MachineDir })
+            return env.Equals("none", StringComparison.OrdinalIgnoreCase) ? null : File.Exists(env) ? env : throw new FileNotFoundException($"VERA_SETTINGS points to {env}, which does not exist");
+        // an administrator works on the machine-wide setup; a file left from trying VERA as a normal user must not shadow it
+        foreach (var d in Elevated ? new[] { MachineDir, UserDir } : new[] { UserDir, MachineDir })
         {
             var f = Path.Combine(d, FileName);
             if (File.Exists(f)) return f;

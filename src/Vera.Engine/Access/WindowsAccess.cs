@@ -181,6 +181,10 @@ public static class WindowsAccess
             res.Notes.Add("Disabled or locked accounts get no access.");
             return res;
         }
+        // a domain account can hold access through domain groups, and those memberships are not in a local scan
+        if (id.Account is { Kind: PrincipalKind.User } acct && WellKnown.IsAccountDomainSid(acct.Id) && !acct.Name.StartsWith(d.Host.Name + "\\", StringComparison.OrdinalIgnoreCase)
+            && d.Principals.Any(p => d.IsUnexpandedGroup(p.Id)))
+            res.Notes.Add("This is a domain account, and domain group membership was not read: it may also get access through a domain group named in the permissions.");
         var set = d.SetOf(obj);
         if (!set.Canonical) res.Notes.Add("The DACL is not in canonical order; evaluated in stored order, as Windows does.");
         if (set.NullDacl) res.Notes.Add("No DACL: everyone has full access.");

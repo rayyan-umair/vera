@@ -142,6 +142,29 @@ public sealed class ScanData
         return users;
     }
 
+    /// <summary>
+    /// A domain group whose members the scan could not see: Windows lists local groups only, so a domain group appears as a
+    /// name in ACLs and local groups while the people inside it live in Active Directory.
+    /// </summary>
+    public bool IsUnexpandedGroup(string id) =>
+        Platform == Platform.Windows && WellKnown.IsAccountDomainSid(id) && MembersOf(id).Count == 0 &&
+        Principal(id) is { Kind: PrincipalKind.Group } g && !g.Name.StartsWith(Host.Name + "\\", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Domain groups reached through nesting whose members are not in the scan.</summary>
+    public HashSet<string> UnexpandedGroupsIn(string groupId)
+    {
+        var found = new HashSet<string>(); var seen = new HashSet<string>(); var q = new Queue<string>();
+        q.Enqueue(groupId);
+        while (q.Count > 0)
+        {
+            var g = q.Dequeue();
+            if (!seen.Add(g)) continue;
+            if (IsUnexpandedGroup(g)) found.Add(g);
+            foreach (var m in MembersOf(g)) q.Enqueue(m);
+        }
+        return found;
+    }
+
     public bool IsErrorAt(string path) =>
         Errors.Any(e => PathUtil.IsUnderOrEqual(path, e.Path, Platform));
 

@@ -115,7 +115,8 @@ public static class Parsers
             list.Add(new MountInfo
             {
                 Mountpoint = Unescape(parts[4]),
-                Options = parts[5].Split(',').ToList(),
+                // a file system mounted read-only as a whole shows it only in its own options, after the dash
+                Options = parts[5].Split(',').Concat(parts.Length > dash + 3 && parts[dash + 3].Split(',').Contains("ro") ? new[] { "ro" } : Array.Empty<string>()).Distinct().ToList(),
                 FsType = parts[dash + 1],
                 Source = Unescape(parts[dash + 2])
             });
@@ -132,11 +133,19 @@ public static class Parsers
         public List<string> SecurePath { get; } = new();
         public List<string> Includes { get; } = new();
         public List<string> IncludeDirs { get; } = new();
+        /// <summary>Aliases of every file read so far: sudo has one namespace, and an alias may be defined after it is used.</summary>
+        internal Dictionary<string, List<string>> Aliases { get; } = new();
+        internal List<SudoSpec> Specs { get; } = new();
+        /// <summary>"Defaults !authenticate" switches the password off for every rule.</summary>
+        internal bool NoAuthenticate { get; set; }
     }
+
+    internal sealed record SudoSpec(string File, int Line, string Text, List<string> Who, string RunAs, List<(string cmd, bool noPasswd)> Commands);
+
+    private static readonly Regex SudoTag = new(@"^(NOPASSWD|PASSWD|NOEXEC|EXEC|SETENV|NOSETENV|LOG_INPUT|NOLOG_INPUT|LOG_OUTPUT|NOLOG_OUTPUT|MAIL|NOMAIL|FOLLOW|NOFOLLOW|INTERCEPT|NOINTERCEPT)\s*:\s*", RegexOptions.Compiled);
 
     public static void ParseSudoers(string file, string text, SudoParse into, Func<string, List<string>> resolveWho)
     {
-        var aliases = new Dictionary<string, List<string>>();
         var lines = text.Replace("\r", "").Split('\n');
         var logical = new List<(int line, string text)>();
         var sb = new StringBuilder();
@@ -145,7 +154,7 @@ public static class Parsers
         {
             var l = lines[i];
             if (sb.Length == 0) start = i + 1;
-            if (l.EndsWith('\\')) { sb.Append(l[..^1]).Append(' '); continue; }
+            if (l.EndsWith('\\') && i + 1 < lines.Length) { sb.Append(l[..^1]).Append(' '); continue; }
             sb.Append(l);
             logical.Add((start, sb.ToString()));
             sb.Clear();
@@ -153,8 +162,8 @@ public static class Parsers
         foreach (var (no, raw) in logical)
         {
             var t = raw.Trim();
-            if (t.StartsWith("#includedir ") || t.StartsWith("@includedir ")) { into.IncludeDirs.Add(t.Split(' ', 2)[1].Trim()); continue; }
-            if (t.StartsWith("#include ") || t.StartsWith("@include ")) { into.Includes.Add(t.Split(' ', 2)[1].Trim()); continue; }
+            var inc = Regex.Match(t, @"^[#@]include(dir)?\s+(.+)$");
+            if (inc.Success) { (inc.Groups[1].Success ? into.IncludeDirs : into.Includes).Add(inc.Groups[2].Value.Trim().Trim('"').Replace("\\ ", " ")); continue; }
             var hash = t.IndexOf('#');
             if (hash >= 0 && !(hash + 1 < t.Length && char.IsDigit(t[hash + 1]))) t = t[..hash].Trim();
             if (t.Length == 0) continue;
@@ -162,46 +171,82 @@ public static class Parsers
             {
                 var m = Regex.Match(t, @"secure_path\s*=\s*""?([^""]+)""?");
                 if (m.Success) { into.SecurePath.Clear(); into.SecurePath.AddRange(m.Groups[1].Value.Split(':', StringSplitOptions.RemoveEmptyEntries)); }
+                if (Regex.IsMatch(t, @"^Defaults\s+(?:.*,\s*)?!authenticate\s*(?:,|$)")) into.NoAuthenticate = true;
                 continue;
             }
             var am = Regex.Match(t, @"^(User_Alias|Runas_Alias|Host_Alias|Cmnd_Alias|Cmd_Alias)\s+(.+)$");
             if (am.Success)
             {
-                foreach (var def in am.Groups[2].Value.Split(':'))
+                // NAME = list : NAME2 = list. A colon inside a list (a command argument) does not start a new alias.
+                foreach (var def in Regex.Split(am.Groups[2].Value, @"(?<!\\):(?=\s*[A-Z][A-Z0-9_]*\s*=)"))
                 {
                     var kv = def.Split('=', 2);
-                    if (kv.Length == 2) aliases[kv[0].Trim()] = SplitList(kv[1]);
+                    if (kv.Length == 2) into.Aliases[kv[0].Trim()] = SplitList(kv[1]);
                 }
                 continue;
             }
-            // user spec: who host = (runas) TAGS: cmnd, cmnd [: host = ...]
+            // user spec: who host = (runas) TAGS: cmnd, TAGS: cmnd [: host = ...]
             var eq = t.IndexOf('=');
             if (eq < 0) continue;
             var left = t[..eq].Trim();
             var sp = left.LastIndexOfAny(new[] { ' ', '\t' });
             if (sp < 0) continue;
-            var whoList = SplitList(left[..sp]);
-            var spec = t[(eq + 1)..].Trim();
-            var runAs = "root";
-            var rm = Regex.Match(spec, @"^\(([^)]*)\)\s*");
-            if (rm.Success) { runAs = rm.Groups[1].Value.Trim(); spec = spec[rm.Length..]; if (runAs.Length == 0) runAs = "root"; }
+            var who = SplitList(left[..sp]).Select(w => w.Trim('"').Replace("\\ ", " ")).ToList();   // %domain\ admins
+            string? runAs = null;
             var noPasswd = false;
-            while (true)
+            var cmds = new List<(string, bool)>();
+            // a tag or run-as applies to its command and to those after it, until the opposite appears
+            foreach (var item in SplitList(t[(eq + 1)..].Split(" : ")[0], parens: true))
             {
-                var tm = Regex.Match(spec, @"^(NOPASSWD|PASSWD|NOEXEC|EXEC|SETENV|NOSETENV|LOG_INPUT|NOLOG_INPUT|LOG_OUTPUT|NOLOG_OUTPUT|MAIL|NOMAIL|FOLLOW|NOFOLLOW|INTERCEPT|NOINTERCEPT)\s*:\s*");
-                if (!tm.Success) break;
-                if (tm.Groups[1].Value == "NOPASSWD") noPasswd = true;
-                if (tm.Groups[1].Value == "PASSWD") noPasswd = false;
-                spec = spec[tm.Length..];
+                var c = item;
+                while (true)
+                {
+                    var rm = Regex.Match(c, @"^\(([^)]*)\)\s*");
+                    if (rm.Success) { runAs ??= rm.Groups[1].Value.Trim(); c = c[rm.Length..]; continue; }
+                    var tm = SudoTag.Match(c);
+                    if (!tm.Success) break;
+                    if (tm.Groups[1].Value == "NOPASSWD") noPasswd = true;
+                    if (tm.Groups[1].Value == "PASSWD") noPasswd = false;
+                    c = c[tm.Length..];
+                }
+                if (c.Length > 0) cmds.Add((c, noPasswd));
             }
-            var cmds = SplitList(spec.Split(" : ")[0]).SelectMany(c => aliases.TryGetValue(c, out var a) ? a : new List<string> { c }).ToList();
-            foreach (var w0 in whoList)
-                foreach (var w in aliases.TryGetValue(w0, out var expanded) ? expanded : new List<string> { w0 })
-                    into.Rules.Add(new SudoRule { SourceFile = file, Line = no, Who = w, PrincipalIds = resolveWho(w), RunAs = runAs, Commands = cmds, NoPasswd = noPasswd, Text = raw.Trim() });
+            into.Specs.Add(new SudoSpec(file, no, raw.Trim(), who, string.IsNullOrEmpty(runAs) ? "root" : runAs, cmds));
+        }
+
+        // resolve everything read so far: an alias from this file may complete a rule from an earlier one
+        into.Rules.Clear();
+        foreach (var s in into.Specs)
+        {
+            var cmds = s.Commands.SelectMany(c => Expand(into.Aliases, c.cmd).Select(x => (cmd: x, noPasswd: c.noPasswd || into.NoAuthenticate))).ToList();
+            foreach (var w in s.Who.SelectMany(w => Expand(into.Aliases, w)))
+                // one rule per password requirement, the riskier first, so "needs no password" is said only of what it is true for
+                foreach (var g in cmds.GroupBy(c => c.noPasswd).OrderByDescending(g => g.Key))
+                    into.Rules.Add(new SudoRule { SourceFile = s.File, Line = s.Line, Who = w, PrincipalIds = resolveWho(w), RunAs = s.RunAs, Commands = g.Select(c => c.cmd).ToList(), NoPasswd = g.Key, Text = s.Text });
         }
     }
 
-    private static List<string> SplitList(string s) => s.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+    private static IEnumerable<string> Expand(Dictionary<string, List<string>> aliases, string name, int depth = 0) =>
+        depth < 16 && aliases.TryGetValue(name, out var l) ? l.SelectMany(x => Expand(aliases, x, depth + 1)) : new[] { name };
+
+    /// <summary>Splits on commas that are not escaped and, with <paramref name="parens"/>, not inside (user1, user2).</summary>
+    private static List<string> SplitList(string s, bool parens = false)
+    {
+        var list = new List<string>(); var sb = new StringBuilder(); var deep = 0;
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (s[i] == '\\' && i + 1 < s.Length) { sb.Append(s[i]).Append(s[++i]); continue; }
+            if (parens && s[i] == '(') deep++;
+            if (parens && s[i] == ')') deep--;
+            if (s[i] == ',' && deep <= 0) { list.Add(sb.ToString()); sb.Clear(); }
+            else sb.Append(s[i]);
+        }
+        list.Add(sb.ToString());
+        return list.Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+    }
+
+    /// <summary>rpm -qa format: one "file, tab, package" line per file. "=" repeats the package name for each file; without it rpm refuses.</summary>
+    public const string RpmQuery = @"[%{FILENAMES}\t%{=NAME}\n]";
 
     // ───── authorized_keys ─────
     private static readonly string[] KeyTypes =
@@ -309,6 +354,7 @@ public static class Parsers
         {
             var l = raw.Trim();
             if (l.Length == 0 || l.StartsWith('#')) continue;
+            if (Regex.IsMatch(l, @"^-a\s+(never,|\w+,never\b)")) continue;   // "never" rules switch auditing off for a path
             var w = Regex.Match(l, @"-w\s+(\S+)");
             if (w.Success)
             {

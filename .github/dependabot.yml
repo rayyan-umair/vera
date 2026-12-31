@@ -1,9 +1,27 @@
-# Weekly pull requests for outdated GitHub Actions and NuGet packages (Avalonia in the desktop app).
+# Weekly pull requests for outdated GitHub Actions and NuGet packages (only the desktop app has packages).
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, day: monday }
+    commit-message: { prefix: "ci" }
+    labels: [dependencies, github_actions]
+    groups:
+      # one pull request for all action updates, so CI runs once
+      actions:
+        patterns: ["*"]
+
   - package-ecosystem: nuget
     directory: /src/Vera.App
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, day: monday }
+    commit-message: { prefix: "deps" }
+    labels: [dependencies, .NET]
+    groups:
+      # every Avalonia package must move together; split updates leave them on different versions
+      avalonia:
+        patterns: ["Avalonia*"]
+    ignore:
+      # a new Avalonia major version changes the UI framework: upgrade it on purpose, not from a bot
+      - dependency-name: "Avalonia*"
+        update-types: ["version-update:semver-major"]
+    # security updates still arrive for anything, majors included, through Dependabot security updates

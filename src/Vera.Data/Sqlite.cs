@@ -66,7 +66,8 @@ public sealed unsafe class SqliteDb : IDisposable
             var rc = Native.sqlite3_open_v2(pp, out _db, Native.OPEN_READWRITE | Native.OPEN_CREATE | Native.OPEN_FULLMUTEX, 0);
             if (rc != Native.OK) throw new SqliteException($"Cannot open {path}: {Error()}");
         }
-        Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536; PRAGMA mmap_size=268435456;");
+        // the desktop app and a scheduled scan may use the database at the same moment: wait for each other instead of failing
+        Exec("PRAGMA busy_timeout=15000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536; PRAGMA mmap_size=268435456;");
     }
 
     public static string Version => Marshal.PtrToStringUTF8(Native.sqlite3_libversion()) ?? "?";

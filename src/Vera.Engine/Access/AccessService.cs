@@ -70,6 +70,19 @@ public sealed class AccessService
         }
         else
         {
+            // Domain groups are named in the ACL but their members live in Active Directory: list the group itself, so a review
+            // sees the access even though the people behind it are not in the scan.
+            foreach (var dg in _d.Principals.Where(p => p.Kind == PrincipalKind.Group && _d.IsUnexpandedGroup(p.Id)))
+            {
+                var r = WindowsAccess.Evaluate(_d, WinIdentity.Only(_d, dg.Name, dg.Id), path);
+                var rights = r.Rights.Values.Where(x => x.Allowed).Select(x => x.Right).ToList();
+                if (rights.Count == 0) continue;
+                list.Add(new PrincipalAccess
+                {
+                    PrincipalId = dg.Id, Name = dg.Name, Kind = "group", Rights = rights,
+                    How = r.Rights[rights[0]].Reason + "; its members are in the domain and were not read", Chain = r.Rights[rights[0]].Chain
+                });
+            }
             var everyone = WindowsAccess.Evaluate(_d, WinIdentity.Only(_d, "Everyone", WellKnown.Everyone), path);
             var g = everyone.Rights.Values.Where(x => x.Allowed).Select(x => x.Right).ToList();
             if (g.Count > 0) list.Add(new PrincipalAccess { PrincipalId = WellKnown.Everyone, Name = "Everyone", Kind = "broad", Rights = g, How = everyone.Rights[g[0]].Reason, Chain = everyone.Rights[g[0]].Chain });

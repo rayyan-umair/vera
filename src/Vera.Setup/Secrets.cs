@@ -56,9 +56,32 @@ public sealed class SecretStore
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var tmp = _path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(_items, new JsonSerializerOptions { WriteIndented = true }));
-        Restrict(tmp, _machine);
+        WriteRestricted(tmp, JsonSerializer.Serialize(_items, new JsonSerializerOptions { WriteIndented = true }), _machine);
         File.Move(tmp, _path, overwrite: true);
+    }
+
+    /// <summary>Creates the file empty, restricts it, and only then writes: the content is never readable by others, not even briefly.</summary>
+    public static void WriteRestricted(string file, string content, bool machine)
+    {
+        File.WriteAllText(file, "");
+        Restrict(file, machine);
+        File.WriteAllText(file, content);
+    }
+
+    /// <summary>
+    /// A machine-wide data folder on Windows inherits ProgramData's defaults, which let every user read the scans and create
+    /// files next to what the SYSTEM task uses. Limit it to Administrators and SYSTEM, and take ownership in case it existed.
+    /// </summary>
+    public static void RestrictFolder(string dir)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        var sec = new DirectorySecurity();
+        sec.SetOwner(admins);
+        sec.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        foreach (var who in new[] { admins, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
+            sec.AddAccessRule(new FileSystemAccessRule(who, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(dir).SetAccessControl(sec);
     }
 
     /// <summary>Owner-only on Linux; Administrators + SYSTEM (machine) or the current user + SYSTEM (user) on Windows.</summary>

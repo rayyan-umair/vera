@@ -91,7 +91,7 @@ public sealed class AskContext
 {
     public required ScanData D { get; init; }
     public ScanData? Previous { get; init; }
-    public FindingRegister Register { get; init; } = new();
+    public FindingRegister Register { get; set; } = new();
     public required ClassificationResolver Cls { get; init; }
     public RulesConfig Cfg { get; init; } = new();
     public List<QueryDef> Queries { get; init; } = new();

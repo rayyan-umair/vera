@@ -19,9 +19,25 @@ public sealed class FindingRegister
 
     public const string Vera = "VERA";
 
+    /// <summary>The database revision this register was loaded from; saving over a newer one is refused (see VeraStore.SaveRegister).</summary>
+    public long Revision { get; set; }
+
     public Finding? Get(string id) => Findings.FirstOrDefault(f => f.Id == id);
 
-    public FindingInstance? Latest(string findingId) => Instances.LastOrDefault(i => i.FindingId == findingId);
+    // finding id → its newest instance; rebuilt when instances were added or replaced since
+    private readonly Dictionary<string, FindingInstance> _latest = new();
+    private int _latestCount = -1;
+
+    public FindingInstance? Latest(string findingId)
+    {
+        if (_latestCount != Instances.Count)
+        {
+            _latest.Clear();
+            foreach (var i in Instances) _latest[i.FindingId] = i;
+            _latestCount = Instances.Count;
+        }
+        return _latest.GetValueOrDefault(findingId);
+    }
 
     /// <summary>Still to deal with: not verified, closed or accepted. The one definition every count and list uses.</summary>
     public static bool IsOpen(Finding f) => f.Status is not (FindingStatus.Verified or FindingStatus.Closed or FindingStatus.RiskAccepted);
@@ -35,6 +51,9 @@ public sealed class FindingRegister
 
     private string NextId() => $"F-{Findings.Count + 1:0000}";
 
+    /// <summary>F-9999 before F-10000: by number, not by text.</summary>
+    public static int IdNumber(string id) => int.TryParse(id.AsSpan(id.IndexOf('-') + 1), out var n) ? n : int.MaxValue;
+
     public sealed class ApplyResult
     {
         public List<Finding> New { get; } = new();
@@ -43,19 +62,25 @@ public sealed class FindingRegister
         public List<Finding> Reopened { get; } = new();
         public List<(Finding finding, string reason)> NotVerifiable { get; } = new();
         public List<Finding> AcceptanceExpired { get; } = new();
-        /// <summary>No longer raised when the same scan was analysed again (classification or baseline changed): closed, never Verified.</summary>
+        /// <summary>Not raised any more because a classification, baseline or policy changed, not the system: closed, never Verified.</summary>
         public List<Finding> NoLongerApplies { get; } = new();
+        /// <summary>Marked remediated, but this analysis used the scan from before the fix: only a new scan can judge it.</summary>
+        public List<Finding> AwaitingRescan { get; } = new();
         public int StillOpen { get; set; }
     }
 
     /// <summary>Apply one analysed scan to the register.</summary>
-    public ApplyResult Apply(ScanData scan, RuleEngine.Result analysis, ClassificationResolver cls, DateTimeOffset now)
+    public ApplyResult Apply(ScanData scan, RuleEngine.Result analysis, ClassificationResolver cls, DateTimeOffset now, IReadOnlySet<string>? excused = null)
     {
         var res = new ApplyResult();
         var hostId = scan.Host.Id;
         ExpireAcceptances(now, res);
 
+        FollowMovedSudoRules(scan, analysis);
+
         var seen = new HashSet<string>();
+        var byFingerprint = new Dictionary<string, Finding>();
+        foreach (var f in Findings) byFingerprint.TryAdd(f.Fingerprint, f);
         foreach (var ob in analysis.Observations)
         {
             var rule = RuleEngine.Get(ob.RuleId)!;
@@ -64,7 +89,10 @@ public sealed class FindingRegister
             var c = ob.ImpactOverride ?? (ob.ImpactPath is null ? Classification.Internal : cls.Of(ob.ImpactPath));
             var (impact, likelihood, score, rating) = Scoring.Score(c, rule.BaseLikelihood, ob.NetworkExposed);
 
-            var f = Findings.FirstOrDefault(x => x.Fingerprint == fp);
+            var f = byFingerprint.GetValueOrDefault(fp);
+            // The scan this finding was last seen in. Analysing that same scan again cannot judge anything that happened
+            // after it: a fix marked done since then is neither proved nor refuted, and nothing can have "returned".
+            var sameScan = f is not null && Latest(f.Id)?.ScanId == scan.Scan.Id;
             if (f is null)
             {
                 f = new Finding
@@ -73,6 +101,7 @@ public sealed class FindingRegister
                     PrincipalId = ob.PrincipalId, Title = ob.Title, Status = FindingStatus.Open, Created = now
                 };
                 Findings.Add(f);
+                byFingerprint[fp] = f;
                 Log(f, null, FindingStatus.Open, Vera, now, $"Raised by {ob.RuleId} in scan {scan.Scan.Id}");
                 res.New.Add(f);
             }
@@ -81,6 +110,17 @@ public sealed class FindingRegister
                 f.Title = ob.Title;
                 switch (f.Status)
                 {
+                    case FindingStatus.Remediated when sameScan:
+                        res.AwaitingRescan.Add(f);
+                        break;
+                    // closed earlier because this scan's tags or baseline said it did not apply; they changed back
+                    case FindingStatus.Closed when sameScan && !WasVerified(f):
+                        Move(f, FindingStatus.Open, Vera, now, $"Applies again when scan {scan.Scan.Id} is analysed with the current classifications and baselines");
+                        f.ClosedOn = null;
+                        res.StillOpen++;
+                        break;
+                    case FindingStatus.Verified or FindingStatus.Closed when sameScan:
+                        break;
                     case FindingStatus.Remediated:
                         Move(f, FindingStatus.VerificationFailed, Vera, now, $"Re-scan {scan.Scan.Id} still sees the condition");
                         res.VerificationFailed.Add(f);
@@ -96,6 +136,8 @@ public sealed class FindingRegister
                         break;
                 }
             }
+            if (sameScan) Instances.RemoveAll(i => i.FindingId == f.Id && i.ScanId == scan.Scan.Id);   // one verdict per scan: the current one
+            _latestCount = -1;
             Instances.Add(new FindingInstance
             {
                 FindingId = f.Id, ScanId = scan.Scan.Id, Impact = impact, Likelihood = likelihood, Score = score, Rating = rating,
@@ -126,6 +168,14 @@ public sealed class FindingRegister
                 res.NoLongerApplies.Add(f);
                 continue;
             }
+            var excuse = excused?.Contains(f.Fingerprint) == true ? "The condition is still there, but a baseline entry or policy setting now accepts it" : Reclassified(f, cls);
+            if (excuse is not null)
+            {
+                Move(f, FindingStatus.Closed, Vera, now, $"{excuse} (scan {scan.Scan.Id}). This is not a fix.");
+                f.ClosedOn = now;
+                res.NoLongerApplies.Add(f);
+                continue;
+            }
             var note = f.Status == FindingStatus.Remediated ? $"Re-scan {scan.Scan.Id} re-read the target; the condition is gone"
                                                            : $"Re-scan {scan.Scan.Id} re-read the target; the condition is gone (fixed without a remediation record)";
             if (f.TargetType == TargetType.Object && scan.Get(Strip(f.TargetKey)) is null) note += "; the object was removed";
@@ -133,11 +183,13 @@ public sealed class FindingRegister
             res.Verified.Add(f);
         }
         // access-review removals: verified when the principal no longer has access
-        var access = new Access.AccessService(scan);
+        var access = new Lazy<Access.AccessService>(() => new Access.AccessService(scan));
         foreach (var f in Findings.Where(f => f.HostId == hostId && f.Source == "review" && f.Status is not (FindingStatus.Verified or FindingStatus.Closed or FindingStatus.RiskAccepted)))
         {
+            // a decision made on this very scan: the fix can only show up in a later one
+            if (f.RaisedInScan == scan.Scan.Id) { if (f.Status == FindingStatus.Remediated) res.AwaitingRescan.Add(f); continue; }
             if (scan.IsErrorAt(f.TargetKey) || scan.Get(f.TargetKey) is null) { res.NotVerifiable.Add((f, "the reviewed folder could not be read")); continue; }
-            var still = access.ObjectView(f.TargetKey).Any(p => p.PrincipalId == f.PrincipalId);
+            var still = access.Value.ObjectView(f.TargetKey).Any(p => p.PrincipalId == f.PrincipalId);
             if (!still) { Move(f, FindingStatus.Verified, Vera, now, $"Re-scan {scan.Scan.Id}: the principal no longer has access"); res.Verified.Add(f); }
             else if (f.Status == FindingStatus.Remediated) { Move(f, FindingStatus.VerificationFailed, Vera, now, $"Re-scan {scan.Scan.Id}: the principal still has access"); res.VerificationFailed.Add(f); }
         }
@@ -152,6 +204,9 @@ public sealed class FindingRegister
     {
         if (analysis.CannotEvaluate.Any(u => u.RuleId == f.RuleId && u.TargetKey == f.TargetKey)) return "the rule could not be evaluated for this target";
         if (analysis.Failures.ContainsKey(f.RuleId)) return "the rule failed to run";
+        // the entry may still be there while its name could not be looked up (domain controller unreachable)
+        if (f.PrincipalId is { } fpid && f.RuleId is "R06" or "R07" && scan.Errors.Any(e => e.Path == "(names)" && e.Operation.EndsWith(f.PrincipalId!, StringComparison.Ordinal)))
+            return "the account name could not be looked up in this scan";
         switch (f.TargetType)
         {
             case TargetType.Object:
@@ -172,9 +227,68 @@ public sealed class FindingRegister
             case TargetType.SudoRule:
             case TargetType.Account:
             case TargetType.Group:
-                return scan.Scan.Elevated || scan.Platform == Platform.Windows ? null : "host-level data needs an elevated (root) scan";
+                if (!scan.Scan.Elevated && scan.Platform != Platform.Windows) return "host-level data needs an elevated (root) scan";
+                // account, group and share lists that failed to read leave a marker such as "(accounts)": a missing entry then proves nothing
+                foreach (var (marker, types) in HostData)
+                    if (types.Contains(f.TargetType) && f.RuleId != "R14" && scan.Errors.Any(e => e.Path == marker)) return $"the list of {marker.Trim('(', ')')} could not be read completely";
+                if (f.RuleId == "R18" && KeyFilesUnread(scan, f)) return "the account's authorized_keys could not be read";
+                if (f.TargetType == TargetType.SudoRule && scan.Errors.FirstOrDefault(e => e.Path.StartsWith("/etc/sudoers", StringComparison.Ordinal)) is { } se) return $"{se.Path} could not be read";
+                return null;
         }
         return null;
+    }
+
+    /// <summary>Rules that only look at classified data: when the tag changed since the finding was seen, silence is the tag's doing.</summary>
+    private string? Reclassified(Finding f, ClassificationResolver cls)
+    {
+        if (f.TargetType != TargetType.Object || Latest(f.Id) is not { } last) return null;
+        var now = cls.Of(f.TargetKey);
+        return f.RuleId switch
+        {
+            "R02" or "R05" or "R09" or "R13" when now < last.Classification => $"The data is now classified {now} instead of {last.Classification}, so the rule no longer looks at it",
+            "R10" when now != last.Classification => $"The folder is now classified {now} instead of {last.Classification}, which makes the break an intended boundary",
+            _ => null
+        };
+    }
+
+    /// <summary>Error markers for data that is not a file, and the targets they put in doubt.</summary>
+    private static readonly (string marker, TargetType[] types)[] HostData =
+    {
+        ("(accounts)", new[] { TargetType.Account, TargetType.Group }),
+        ("(groups)", new[] { TargetType.Group, TargetType.Host, TargetType.Account }),
+        ("(shares)", new[] { TargetType.Share }),
+    };
+
+    private static bool KeyFilesUnread(ScanData scan, Finding f)
+    {
+        var home = scan.Principal(f.PrincipalId ?? f.TargetKey)?.Home;
+        return home is { Length: > 1 } && scan.Errors.Any(e => e.Path.StartsWith(home.TrimEnd('/') + "/.ssh", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A sudo finding is keyed by file and line. Adding a comment above the rule moves the line without fixing anything, so a
+    /// finding whose line is no longer reported follows the same rule text for the same principal to its new line in that file.
+    /// </summary>
+    private void FollowMovedSudoRules(ScanData scan, RuleEngine.Result analysis)
+    {
+        static string FileOf(string key) => key.LastIndexOf(':') is > 0 and var c ? key[..c] : key;
+        var seen = analysis.Observations.Where(o => o.TargetType == TargetType.SudoRule).ToList();
+        if (seen.Count == 0) return;
+        string Fp(Observation o, string key) => Fingerprint.Of(scan.Host.Id, o.RuleId, o.TargetType, key, o.PrincipalId, scan.Platform);
+        var current = seen.Select(o => Fp(o, o.TargetKey)).ToHashSet();
+        var known = Findings.Select(f => f.Fingerprint).ToHashSet();
+        foreach (var o in seen.Where(o => !known.Contains(Fp(o, o.TargetKey))))
+        {
+            var text = o.Evidence.GetValueOrDefault("rule");
+            if (text is null) continue;
+            var f = Findings.FirstOrDefault(x => x.HostId == scan.Host.Id && x.RuleId == o.RuleId && x.TargetType == TargetType.SudoRule && x.PrincipalId == o.PrincipalId
+                && !current.Contains(x.Fingerprint) && x.Status is not (FindingStatus.Verified or FindingStatus.Closed) && FileOf(x.TargetKey) == FileOf(o.TargetKey)
+                && Latest(x.Id) is { } i && Json.Read<Dictionary<string, string>>(i.EvidenceJson).GetValueOrDefault("rule") == text);
+            if (f is null) continue;
+            f.TargetKey = o.TargetKey;
+            f.Fingerprint = Fp(o, o.TargetKey);
+            current.Add(f.Fingerprint);
+        }
     }
 
     private void ExpireAcceptances(DateTimeOffset now, ApplyResult res)
@@ -259,11 +373,22 @@ public sealed class FindingRegister
     {
         var fp = Fingerprint.Of(scan.Host.Id, "REVIEW", TargetType.Object, d.Path, d.PrincipalId, scan.Platform);
         var f = Findings.FirstOrDefault(x => x.Fingerprint == fp);
-        if (f is not null) return f;
+        if (f is not null)
+        {
+            // access that was removed once and is being removed again: back to work, with the earlier history kept
+            if (f.Status is FindingStatus.Verified or FindingStatus.Closed)
+            {
+                f.ClosedOn = null;
+                Move(f, FindingStatus.Open, d.Reviewer, now, $"Reviewer {d.Reviewer} decided Remove again{(d.Comment is null ? "" : ": " + d.Comment)}");
+            }
+            f.RaisedInScan = scan.Scan.Id;
+            return f;
+        }
         f = new Finding
         {
             Id = NextId(), Fingerprint = fp, HostId = scan.Host.Id, RuleId = "REVIEW", Source = "review", TargetType = TargetType.Object,
-            TargetKey = d.Path, PrincipalId = d.PrincipalId, Title = $"Access review: remove {principalName} from {d.Path}", Status = FindingStatus.Open, Created = now
+            TargetKey = d.Path, PrincipalId = d.PrincipalId, Title = $"Access review: remove {principalName} from {d.Path}", Status = FindingStatus.Open, Created = now,
+            RaisedInScan = scan.Scan.Id
         };
         Findings.Add(f);
         Log(f, null, FindingStatus.Open, d.Reviewer, now, $"Reviewer {d.Reviewer} decided Remove{(d.Comment is null ? "" : ": " + d.Comment)}");

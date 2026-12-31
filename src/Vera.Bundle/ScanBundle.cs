@@ -44,7 +44,6 @@ public static class ScanBundle
 
     public static void Write(ScanData d, string path, ECDsa? signer = null)
     {
-        if (File.Exists(path)) File.Delete(path);
         var files = new System.Collections.Concurrent.ConcurrentDictionary<string, byte[]>(StringComparer.Ordinal);
         // Each table is serialised straight to UTF-8 into its own gzip stream; the large tables compress in parallel.
         void Lines<T>(string name, IEnumerable<T> items)
@@ -86,14 +85,24 @@ public static class ScanBundle
         foreach (var (name, bytes) in ordered) sums.Append(Hashing.Sha256Hex(bytes)).Append("  ").Append(name).Append('\n');
         var sumBytes = Encoding.UTF8.GetBytes(sums.ToString());
 
-        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
-        foreach (var (name, bytes) in ordered) Add(zip, name, bytes);
-        Add(zip, "SHA256SUMS", sumBytes);
-        if (signer is not null)
+        // written under another name and moved into place, so a full disk never leaves half a bundle that looks whole
+        var part = path + ".part";
+        if (File.Exists(part)) File.Delete(part);
+        try
         {
-            Add(zip, "SHA256SUMS.sig", signer.SignData(sumBytes, HashAlgorithmName.SHA256));
-            Add(zip, "signer.pub.pem", Encoding.ASCII.GetBytes(signer.ExportSubjectPublicKeyInfoPem()));
+            using (var zip = ZipFile.Open(part, ZipArchiveMode.Create))
+            {
+                foreach (var (name, bytes) in ordered) Add(zip, name, bytes);
+                Add(zip, "SHA256SUMS", sumBytes);
+                if (signer is not null)
+                {
+                    Add(zip, "SHA256SUMS.sig", signer.SignData(sumBytes, HashAlgorithmName.SHA256));
+                    Add(zip, "signer.pub.pem", Encoding.ASCII.GetBytes(signer.ExportSubjectPublicKeyInfoPem()));
+                }
+            }
+            File.Move(part, path, overwrite: true);
         }
+        catch { try { File.Delete(part); } catch (IOException) { } throw; }
     }
 
     private static void Add(ZipArchive zip, string name, byte[] bytes)
@@ -107,13 +116,17 @@ public static class ScanBundle
     public static BundleVerification Verify(string path, string? trustedPublicKeyPem = null)
     {
         var v = new BundleVerification();
-        using var zip = ZipFile.OpenRead(path);
+        ZipArchive opened;
+        try { opened = ZipFile.OpenRead(path); }
+        catch (InvalidDataException) { v.Problems.Add($"{Path.GetFileName(path)} is not a VERA bundle, or is damaged"); return v; }
+        using var zip = opened;
         var entries = zip.Entries.ToDictionary(e => e.FullName, Read);
         if (!entries.TryGetValue("SHA256SUMS", out var sums)) { v.Problems.Add("SHA256SUMS missing"); return v; }
         var listed = new HashSet<string>();
         foreach (var line in Encoding.UTF8.GetString(sums).Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var parts = line.Split("  ", 2);
+            if (parts.Length != 2) { v.Problems.Add("SHA256SUMS has a malformed line"); continue; }
             listed.Add(parts[1]);
             if (!entries.TryGetValue(parts[1], out var b)) { v.Problems.Add($"{parts[1]} listed but missing"); continue; }
             if (Hashing.Sha256Hex(b) != parts[0]) v.Problems.Add($"{parts[1]} does not match its checksum");
@@ -133,6 +146,12 @@ public static class ScanBundle
                 if (v.SignatureOk == false) v.Problems.Add("Signature does not verify");
                 if (trustedPublicKeyPem is null) v.Problems.Add("Signature checked against the key inside the bundle; pass a trusted key to prove who signed it");
             }
+        }
+        else if (trustedPublicKeyPem is not null)
+        {
+            // a key was given to prove who made this: removing the signature must not turn a failure into a pass
+            v.SignatureOk = false;
+            v.Problems.Add("Not signed, so the given key proves nothing about it");
         }
         return v;
     }

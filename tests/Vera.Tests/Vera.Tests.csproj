@@ -17,5 +17,6 @@
     <ProjectReference Include="..\..\src\Vera.Lab\Vera.Lab.csproj" />
     <ProjectReference Include="..\..\src\Vera.Setup\Vera.Setup.csproj" />
     <ProjectReference Include="..\..\src\Vera.Integrations\Vera.Integrations.csproj" />
+    <ProjectReference Include="..\..\src\Vera.Cli\Vera.Cli.csproj" />
   </ItemGroup>
 </Project>

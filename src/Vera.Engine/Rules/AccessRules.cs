@@ -77,15 +77,15 @@ public sealed class R01BroadWrite : Rule
                 yield return nd;
                 continue;
             }
-            foreach (var e in s.Entries.Where(e => e.Kind == EntryKind.Allow && !e.IsInherited && c.IsBroadSid(e.PrincipalId)))
+            foreach (var e in s.Entries.Where(e => e.Kind == EntryKind.Allow && c.Introduced(o, e) && c.IsBroadSid(e.PrincipalId)))
             {
                 var bits = FileRights.MapGeneric(e.Bits);
                 if ((bits & FileRights.WriteClass) == 0 || c.InBaseline(Id, o.Path, e.PrincipalId)) continue;
                 var name = c.D.NameOf(e.PrincipalId);
                 var ob = New(c, TargetType.Object, o.Path, $"{name} has {FileRights.Describe(e.Bits)} on {o.Path}",
                     $"Remove the {name} entry and grant the access to the group that needs it.",
-                    $"icacls {Shell.Pwsh(o.Path)} /remove:g {Shell.Pwsh(name)}", e.PrincipalId);
-                ob.Evidence["ace"] = $"Allow {name} {FileRights.Describe(e.Bits)} (explicit)";
+                    RuleContext.DropEntry(o, e, "g", Shell.Pwsh(name)), e.PrincipalId);
+                ob.Evidence["ace"] = $"Allow {name} {FileRights.Describe(e.Bits)} ({(e.IsInherited ? "inherited from above the scanned folder" : "explicit")})";
                 ob.Evidence["flags"] = Flags(e.Flags);
                 if (s.Raw is not null) ob.Evidence["sddl"] = s.Raw;
                 var aff = c.D.Descendants(o.Path).Where(x => c.D.SetOf(x).Entries.Any(y => y.IsInherited && y.PrincipalId == e.PrincipalId && (FileRights.MapGeneric(y.Bits) & FileRights.WriteClass) != 0)).ToList();
@@ -318,18 +318,18 @@ public sealed class R06IndividualGrant : Rule
             var s = c.D.SetOf(o);
             IEnumerable<PermissionEntry> named = c.P == Platform.Linux
                 ? s.Entries.Where(e => e.Kind == EntryKind.User && !e.IsDefault)
-                : s.Entries.Where(e => e.Kind == EntryKind.Allow && !e.IsInherited && c.D.Principal(e.PrincipalId) is { Kind: PrincipalKind.User, Resolved: true });
+                : s.Entries.Where(e => e.Kind == EntryKind.Allow && c.Introduced(o, e) && c.D.Principal(e.PrincipalId) is { Kind: PrincipalKind.User, Resolved: true });
             foreach (var e in named)
                 if (!c.InBaseline(Id, o.Path, c.D.NameOf(e.PrincipalId)) && c.D.Principal(e.PrincipalId) is not null) hits.Add((o, e.PrincipalId));
         }
         foreach (var (top, aff, pid) in c.Topmost(hits))
         {
             var s = c.D.SetOf(top);
-            var e = c.P == Platform.Linux ? s.Entries.First(x => x.Kind == EntryKind.User && x.PrincipalId == pid) : s.Entries.First(x => x.PrincipalId == pid && !x.IsInherited);
+            var e = c.P == Platform.Linux ? s.Entries.First(x => x.Kind == EntryKind.User && !x.IsDefault && x.PrincipalId == pid) : s.Entries.First(x => x.Kind == EntryKind.Allow && x.PrincipalId == pid && c.Introduced(top, x));
             var name = c.D.NameOf(pid);
             var ob = New(c, TargetType.Object, top.Path, $"{name} is granted access to {top.Path} as an individual",
                 "Put the person in a group that represents their role and grant the group instead.",
-                c.P == Platform.Linux ? $"setfacl -x u:{name} {Shell.Posix(top.Path)}" : $"icacls {Shell.Pwsh(top.Path)} /remove:g {Shell.Pwsh(name)}", pid);
+                c.P == Platform.Linux ? $"setfacl -x {Shell.Posix("u:" + name)} {Shell.Posix(top.Path)}" : RuleContext.DropEntry(top, e, "g", Shell.Pwsh(name)), pid);
             ob.Evidence["entry"] = c.P == Platform.Linux ? PosixAccess.Describe(c.D, e) : $"Allow {name} {FileRights.Describe(e.Bits)}";
             ob.AffectedCount = 1 + aff.Count;
             yield return ob;
@@ -353,7 +353,8 @@ public sealed partial class R07OrphanedPrincipal : Rule
         var memo = new Dictionary<string, string[]>();
         foreach (var o in c.Targets)
         {
-            if (!memo.TryGetValue(o.SetHash, out var missing)) memo[o.SetHash] = missing = Missing(c, c.D.SetOf(o));
+            var mk = o.Depth == 0 ? o.SetHash + "|root" : o.SetHash;   // a root also answers for what it inherits
+            if (!memo.TryGetValue(mk, out var missing)) memo[mk] = missing = Missing(c, o);
             if (missing.Length == 0 || c.InBaseline(Id, o.Path)) continue;
             foreach (var id in missing) hits.Add((o, id));
         }
@@ -374,12 +375,13 @@ public sealed partial class R07OrphanedPrincipal : Rule
 
 public sealed partial class R07OrphanedPrincipal
 {
-    private static string[] Missing(RuleContext c, PermissionSet s)
+    private static string[] Missing(RuleContext c, FsObject o)
     {
+        var s = c.D.SetOf(o);
         if (c.P == Platform.Linux)
             return new[] { s.OwnerId, s.GroupId }.Concat(s.Entries.Where(e => e.Kind is EntryKind.User or EntryKind.Group).Select(e => e.PrincipalId))
                    .Where(i => i is not null && c.D.Principal(i) is null).Distinct().ToArray()!;
-        return s.Entries.Where(e => !e.IsInherited && WellKnown.IsAccountDomainSid(e.PrincipalId) && (c.D.Principal(e.PrincipalId) is null || c.D.Principal(e.PrincipalId)!.Resolved == false))
+        return s.Entries.Where(e => c.Introduced(o, e) && WellKnown.IsAccountDomainSid(e.PrincipalId) && (c.D.Principal(e.PrincipalId) is null || c.D.Principal(e.PrincipalId)!.Resolved == false))
                 .Select(e => e.PrincipalId).Distinct().ToArray();
     }
 }
@@ -396,12 +398,12 @@ public sealed class R08ExplicitDeny : Rule
     public override IEnumerable<Observation> Evaluate(RuleContext c)
     {
         foreach (var o in c.Targets.Where(o => !o.IsCompatJunction))
-            foreach (var e in c.D.SetOf(o).Entries.Where(e => e.Kind == EntryKind.Deny && !e.IsInherited))
+            foreach (var e in c.D.SetOf(o).Entries.Where(e => e.Kind == EntryKind.Deny && c.Introduced(o, e)))
             {
                 if (c.InBaseline(Id, o.Path)) continue;
                 var name = c.D.NameOf(e.PrincipalId);
                 var ob = New(c, TargetType.Object, o.Path, $"Explicit deny for {name} on {o.Path}",
-                    "Replace the deny with a narrower allow: remove the group from the grant instead.", $"icacls {Shell.Pwsh(o.Path)} /remove:d {Shell.Pwsh(name)}", e.PrincipalId);
+                    "Replace the deny with a narrower allow: remove the group from the grant instead.", RuleContext.DropEntry(o, e, "d", Shell.Pwsh(name)), e.PrincipalId);
                 ob.Evidence["ace"] = $"Deny {name} {FileRights.Describe(e.Bits)}";
                 yield return ob;
             }

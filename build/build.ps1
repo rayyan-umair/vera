@@ -2,12 +2,17 @@
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 $projects = 'src/Vera.Core','src/Vera.Engine','src/Vera.Bundle','src/Vera.Data','src/Vera.Timeline','src/Vera.Collect.Linux','src/Vera.Collect.Windows','src/Vera.Reports','src/Vera.Ai','src/Vera.Lab','src/Vera.Cli','tests/Vera.Tests'
-foreach ($p in $projects) { dotnet build $p -c Release -nologo -v q }
+# PowerShell does not stop when a program fails: without these checks a failed test still ended in "published"
+function Check($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE)" } }
+foreach ($p in $projects) { dotnet build $p -c Release -nologo -v q; Check "building $p" }
 dotnet run --project tests/Vera.Tests -c Release --no-build
+Check 'the test suite'
 dotnet publish src/Vera.Cli -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o out/vera-win-x64 -nologo -v q
-Copy-Item config out/vera-win-x64/config -Recurse -Force
+Check 'publishing vera'
+Copy-Item config out/vera-win-x64 -Recurse -Force   # into the folder: naming ...\config would nest a copy inside an earlier one
 dotnet publish src/Vera.App -c Release -r win-x64 --self-contained -o out/vera-app-win-x64 -nologo -v q
-Copy-Item config out/vera-app-win-x64/config -Recurse -Force
+Check 'publishing the desktop app'
+Copy-Item config out/vera-app-win-x64 -Recurse -Force
 # The app's setup wizard schedules scans with vera.exe, so the CLI travels with the app, in cli\.
 # Never beside VERA.exe: Windows file names ignore case, so vera.exe would overwrite the app.
 New-Item -ItemType Directory -Force out/vera-app-win-x64/cli | Out-Null

@@ -65,8 +65,10 @@ V findings-pass2 findings --host $env:COMPUTERNAME --status all
 
 Say 'signed evidence pack'
 & $Vera keygen --out (Join-Path $Out 'vera-signing.pem') --settings none | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'vera keygen failed' }
 V report report --out (Join-Path $Out 'evidence') --sign (Join-Path $Out 'vera-signing.pem') --bundles (Join-Path $Out 'bundles') --org 'VERA Lab'
 & $Vera verify (Join-Path $Out 'evidence') --key (Join-Path $Out 'vera-signing.pub.pem') --settings none
+if ($LASTEXITCODE -ne 0) { throw 'the evidence pack did not verify' }
 
 $verified = (Select-String -Path (Join-Path $T 'findings-pass2.txt') -Pattern 'Verified' -AllMatches).Matches.Count
 Say "done: $verified verified findings. Database: $db"

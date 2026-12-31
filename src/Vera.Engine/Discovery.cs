@@ -41,6 +41,8 @@ public sealed class DiscoveryResult
     public List<DiscoveryRow> Rows { get; set; } = new();
     public double Milliseconds { get; set; }
     public int Scanned { get; set; }
+    /// <summary>The row limit was reached: there are more matches than rows.</summary>
+    public bool Truncated { get; set; }
 }
 
 /// <summary>
@@ -138,7 +140,7 @@ public sealed class DiscoveryEngine
                     Permissions = _d.Platform == Platform.Linux ? Modes.ToString(s.Mode, o.Type, s.HasExtendedAcl) : $"{s.Entries.Count} ACEs",
                     Size = o.Size, Modified = Time.FromUnix(o.Mtime), Note = Note(o)
                 });
-                if (res.Rows.Count >= limit) break;
+                if (res.Rows.Count >= limit) { res.Truncated = true; break; }
             }
         }
         res.Milliseconds = sw.Elapsed.TotalMilliseconds;

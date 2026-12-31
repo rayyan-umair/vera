@@ -5,6 +5,49 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-30
+
+A full review of every part after 0.4.0, with a test for each engine and command-line fix. Databases from 0.4.0 open as they are.
+
+### Fixed: when a finding may be called Verified
+- Analysing the scan from before a fix no longer marks the fix as failed. The finding stays Remediated and VERA says a new scan is needed.
+- Importing or analysing an older scan never changes findings. It is kept for history and comparison.
+- A finding that disappears because of a new baseline entry, a policy setting or a lower classification is closed as "not a fix", also in a later scan.
+- Moving a sudo rule to another line keeps its finding instead of verifying it and raising a new one.
+- Folder listings that stop early, unreadable accounts, groups, shares, audit policy or `authorized_keys`, and names a domain controller did not answer for are recorded as errors, and nothing that depends on them is verified.
+- Each scan keeps its own view of the host (audit rules, PATH). Importing an old bundle used to overwrite it for newer scans.
+- Asking for access to be removed again reopens the review finding.
+
+### Fixed: Windows
+- Domain groups were reported as individual people. They are now groups, appear in access reviews, and count when they are administrators; answers about domain accounts say that domain membership was not read.
+- Broad, individual, orphaned and deny entries that a scanned folder inherits from above it are reported on that folder.
+- Excluding `C:\Lab` no longer excludes `C:\Lab2`; exclusions accept `*`, `**` and `?`. Overlapping roots are recorded once.
+- Files kept in the cloud are not downloaded by a scan. Hidden streams on folders are found.
+- The machine-wide data folder is limited to Administrators and SYSTEM.
+- Logon events name the account that logged on; failed logons are included; one odd record no longer loses the whole log.
+
+### Fixed: Linux
+- Scans run by the systemd timer saw `/usr` as read-only and answered access questions accordingly.
+- Files are matched to their packages on Red Hat, Fedora and SUSE; the query was refused by rpm.
+- sudoers: aliases work across files and inside each other, tags apply per command, and `Defaults !authenticate` counts.
+- Very large ACLs are read whole; audit rules that say `never` are not counted as auditing; log lines without a year use local time and the right year; OpenSSH 9.8 and later logins are recognised.
+
+### Fixed: evidence, command line and storage
+- `vera verify --key` fails when the signature was removed, and when a file was added to a sealed pack.
+- `vera keygen` does not overwrite a key without `--force`. Keys and secrets are never readable by others, not even while being written.
+- Unknown commands and options are errors with a suggestion; a mistyped `--exclude` used to be ignored. Flags no longer swallow the word after them. Mistyped review decisions, levels and dates are refused.
+- File names with terminal control codes are shown spelled out; CSV exports cannot start a formula.
+- The app and a scheduled scan can use the database at the same time and cannot overwrite each other's findings.
+- `vera remote` handles spaces and quotes in paths. From Windows it uses the Linux program from the same release (`--collector`).
+- Evidence packs hold the bundles of the scans they report on, not every bundle ever made.
+- AI explanations: paths with spaces and account names without their computer name are replaced before anything is sent.
+
+### Desktop app
+- Scanning, importing and building reports run in the background, use the folders and signing key chosen in setup, and say what changed.
+- Hidden files were invisible in the Explorer; they are dimmed. Hosts, Access and Explorer scroll. Findings follow the chosen host and read in plain words.
+- `VERA scan.db --self-test` opens every page and reports through its exit code. CI runs it on Windows and Linux.
+- Releases include the desktop app for Linux.
+
 ## [0.4.0] - 2026-12-30
 
 Tested end to end on Windows Server 2025 and Ubuntu 24.04 (both labs, the desktop app on both). What that testing found is in [docs/CASE-STUDY.md](docs/CASE-STUDY.md).
@@ -96,5 +139,6 @@ Tested end to end on Windows Server 2025 and Ubuntu 24.04 (both labs, the deskto
 ### Added
 - First complete build: Linux and Windows collectors, POSIX and Windows access engines, 23 rules, findings lifecycle with re-scan verification, signed scan bundles and evidence packs, Linux and Windows labs.
 
-[Unreleased]: https://github.com/rayyan-umair/vera/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/rayyan-umair/vera/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/rayyan-umair/vera/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/rayyan-umair/vera/releases/tag/v0.4.0

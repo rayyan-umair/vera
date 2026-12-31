@@ -67,11 +67,13 @@ public sealed class WindowsCollectOptions
 /// </summary>
 public sealed class WindowsCollector
 {
-    public const string Version = "0.3.0";
+    public const string Version = "0.4.1";
     private readonly WindowsCollectOptions _o;
     private readonly ScanData _d = new();
     private readonly Dictionary<string, PermissionSet> _sets = new();
     private readonly HashSet<string> _sids = new();
+    private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
+    private Func<string, bool> _excluded = _ => false;
     private bool _sacl;
     private bool _backup;
     private bool _elevated;
@@ -87,12 +89,14 @@ public sealed class WindowsCollector
         CollectHost();
         CollectPrincipals();
         CollectShares();
-        foreach (var root in _o.Roots) { AddAncestors(root); Walk(root); }
+        var roots = PathUtil.NormaliseRoots(_o.Roots, Platform.Windows);
+        _excluded = PathUtil.Excluder(_o.Exclude, Platform.Windows);
+        foreach (var root in roots) { AddAncestors(root); Walk(root); }
         ResolveSids();
         _d.Sets = _sets;
         _d.Scan = new ScanInfo
         {
-            Id = $"win-{_d.Host.Name}-{started:yyyyMMddHHmmss}", HostId = _d.Host.Id, Roots = _o.Roots, Started = started, Finished = DateTimeOffset.UtcNow,
+            Id = $"win-{_d.Host.Name}-{started:yyyyMMddHHmmss}", HostId = _d.Host.Id, Roots = roots, Started = started, Finished = DateTimeOffset.UtcNow,
             CollectorVersion = Version, RanAs = WindowsIdentity.GetCurrent().Name, Elevated = _elevated, DepthLimit = _o.Depth, Exclusions = _o.Exclude, Label = _o.Label
         };
         if (_o.CollectTimeline)
@@ -118,6 +122,8 @@ public sealed class WindowsCollector
             else _d.Errors.Add(new ScanError { Path = "(audit policy)", Operation = "AuditQuerySystemPolicy", Code = Marshal.GetLastWin32Error(), Message = "Needs Administrators" });
         }
         catch (Exception ex) { _d.Errors.Add(new ScanError { Path = "(audit policy)", Operation = "query", Message = ex.Message }); }
+        // unreadable is not "off": rule R14 then says it cannot evaluate instead of raising or verifying a finding
+        a.ConfigReadable = !_d.Errors.Any(e => e.Path == "(audit policy)");
         var max = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\EventLog\Security", "MaxSize", null);
         a.LogCapacityBytes = max is int i ? (uint)i : 20 * 1024 * 1024;
         _d.Host = new HostInfo
@@ -131,14 +137,19 @@ public sealed class WindowsCollector
     private void CollectPrincipals()
     {
         int resume = 0;
-        if (Win32.NetUserEnum(null, 3, 2, out var buf, -1, out var read, out _, ref resume) == 0)
+        // a list that could not be read is recorded: accounts and groups missing from it must not look removed
+        void ListError(string what, string op, int code) => _d.Errors.Add(new ScanError { Path = what, Operation = op, Code = code, Message = code == 5 ? "Access denied" : $"error {code}" });
+        var urc = Win32.NetUserEnum(null, 3, 2, out var buf, -1, out var read, out _, ref resume);
+        if (urc != 0) ListError("(accounts)", "NetUserEnum", urc);
+        else
         {
             var size = Marshal.SizeOf<Win32.USER_INFO_3>();
             for (var i = 0; i < read; i++)
             {
                 var u = Marshal.PtrToStructure<Win32.USER_INFO_3>(buf + i * size);
                 string sid;
-                try { sid = ((SecurityIdentifier)new NTAccount(Environment.MachineName, u.name).Translate(typeof(SecurityIdentifier))).Value; } catch { continue; }
+                if (SidOf(Environment.MachineName, u.name) is not { } usid) { ListError("(accounts)", $"look up {u.name}", Win32.ERROR_NONE_MAPPED); continue; }
+                sid = usid;
                 _d.Principals.Add(new Principal
                 {
                     Id = sid, Name = $"{Environment.MachineName}\\{u.name}", Kind = PrincipalKind.User,
@@ -149,17 +160,22 @@ public sealed class WindowsCollector
             Win32.NetApiBufferFree(buf);
         }
         nint gres = 0;
-        if (Win32.NetLocalGroupEnum(null, 0, out var gbuf, -1, out var gread, out _, ref gres) == 0)
+        var grc = Win32.NetLocalGroupEnum(null, 0, out var gbuf, -1, out var gread, out _, ref gres);
+        if (grc != 0) ListError("(groups)", "NetLocalGroupEnum", grc);
+        else
         {
             var gsize = Marshal.SizeOf<Win32.LOCALGROUP_INFO_0>();
             for (var i = 0; i < gread; i++)
             {
                 var g = Marshal.PtrToStructure<Win32.LOCALGROUP_INFO_0>(gbuf + i * gsize);
                 string gsid;
-                try { gsid = ((SecurityIdentifier)new NTAccount(g.name).Translate(typeof(SecurityIdentifier))).Value; } catch { continue; }
+                if ((SidOf(null, g.name) ?? SidOf(Environment.MachineName, g.name)) is not { } gs) { ListError("(groups)", $"look up {g.name}", Win32.ERROR_NONE_MAPPED); continue; }
+                gsid = gs;
                 _d.Principals.Add(new Principal { Id = gsid, Name = WellKnown.Name(gsid) ?? $"{Environment.MachineName}\\{g.name}", Kind = PrincipalKind.Group });
                 nint mres = 0;
-                if (Win32.NetLocalGroupGetMembers(null, g.name, 2, out var mbuf, -1, out var mread, out _, ref mres) == 0)
+                var mrc = Win32.NetLocalGroupGetMembers(null, g.name, 2, out var mbuf, -1, out var mread, out _, ref mres);
+                if (mrc != 0) ListError("(groups)", $"members of {g.name}", mrc);
+                else
                 {
                     var msize = Marshal.SizeOf<Win32.LOCALGROUP_MEMBERS_INFO_2>();
                     for (var j = 0; j < mread; j++)
@@ -177,6 +193,15 @@ public sealed class WindowsCollector
         // well-known nesting that Windows applies to every interactive or network logon
         _d.Memberships.Add(new Membership { GroupId = WellKnown.Users, MemberId = WellKnown.AuthenticatedUsers });
         _d.Memberships.Add(new Membership { GroupId = WellKnown.Users, MemberId = WellKnown.Interactive });
+    }
+
+    /// <summary>The SID of a local name; on a domain controller accounts belong to the domain, not to the machine name.</summary>
+    private static string? SidOf(string? domain, string name)
+    {
+        foreach (var a in domain is null ? new[] { new NTAccount(name) } : new[] { new NTAccount(domain, name), new NTAccount(name) })
+            try { return ((SecurityIdentifier)a.Translate(typeof(SecurityIdentifier))).Value; }
+            catch (Exception ex) when (ex is IdentityNotMappedException or SystemException) { }
+        return null;
     }
 
     private void CollectShares()
@@ -217,7 +242,7 @@ public sealed class WindowsCollector
     private void AddAncestors(string root)
     {
         var chain = new List<string>();
-        var p = PathUtil.Parent(root.TrimEnd('\\'));
+        var p = PathUtil.Parent(root);
         while (p is not null) { chain.Add(p); p = PathUtil.Parent(p); }
         chain.Reverse();
         foreach (var a in chain) AddObject(a, Win32.GetFileAttributesW(Long(a)), 0, 0, -1, ancestor: true);
@@ -225,9 +250,10 @@ public sealed class WindowsCollector
 
     private void Walk(string root)
     {
-        var r = root.TrimEnd('\\');
-        if (r.EndsWith(':')) r += "\\";
-        AddObject(r, Win32.GetFileAttributesW(Long(r)), 0, 0, 0, false);
+        var r = root;
+        var rootAttrs = Win32.GetFileAttributesW(Long(r));
+        if (rootAttrs == uint.MaxValue && Marshal.GetLastWin32Error() is var re and (2 or 3 or 53 or 67)) { Error(r, "scan root", re); return; }
+        AddObject(r, rootAttrs, 0, 0, 0, false);
         var stack = new Stack<(string, int)>();
         stack.Push((r, 0));
         long count = 0;
@@ -240,7 +266,7 @@ public sealed class WindowsCollector
                 if (name is "." or ".." or null or "") return;
                 var path = PathUtil.Combine(dir, name);
                 if (string.Equals(path, dir, StringComparison.OrdinalIgnoreCase)) return;   // never walk a folder into itself
-                if (_o.Exclude.Any(x => path.StartsWith(x, StringComparison.OrdinalIgnoreCase))) return;
+                if (_excluded(path) || _seen.Contains(path)) return;
                 AddObject(path, attrs, size, ftWrite, depth + 1, false, ftCreate);
                 if (++count % 20000 == 0) _o.Progress?.Invoke($"{count:N0} objects… {path}");
                 var isDir = (attrs & Win32.FILE_ATTRIBUTE_DIRECTORY) != 0;
@@ -251,6 +277,7 @@ public sealed class WindowsCollector
             if (h == -1)
             {
                 var err = Marshal.GetLastWin32Error();
+                if (err == Win32.ERROR_FILE_NOT_FOUND) continue;   // an empty drive root has not even "." and ".."
                 // a folder that shuts Administrators out: list it with backup semantics, as backup software does
                 if (err == Win32.ERROR_ACCESS_DENIED && _backup && ListWithBackup(dir, Visit)) continue;
                 Error(dir, "FindFirstFileEx", err);
@@ -260,6 +287,9 @@ public sealed class WindowsCollector
             {
                 do Visit(fd.cFileName, fd.dwFileAttributes, ((long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow, fd.ftLastWriteTime, fd.ftCreationTime);
                 while (Win32.FindNextFileW(h, out fd));
+                // anything but "no more files" means the listing stopped early: what is missing from it was not seen, not removed
+                var end = Marshal.GetLastWin32Error();
+                if (end != Win32.ERROR_NO_MORE_FILES) Error(dir, "FindNextFile (listing incomplete)", end);
             }
             finally { Win32.FindClose(h); }
         }
@@ -282,11 +312,13 @@ public sealed class WindowsCollector
         var err = Marshal.GetLastWin32Error();
         if (err != Win32.ERROR_NO_MORE_FILES && entries.Count == 0) return false;
         foreach (var (n, a, size, w, c) in entries) visit(n, a, size, w, c);
+        if (err != Win32.ERROR_NO_MORE_FILES) Error(dir, "backup listing incomplete", err);
         return true;
     }
 
     private void AddObject(string path, uint attrs, long size, long ftWrite, int depth, bool ancestor, long ftCreate = 0)
     {
+        if (!_seen.Add(path)) return;   // overlapping roots and shared parent folders are recorded once
         var info = Win32.OWNER_SECURITY_INFORMATION | Win32.GROUP_SECURITY_INFORMATION | Win32.DACL_SECURITY_INFORMATION | (_sacl ? Win32.SACL_SECURITY_INFORMATION : 0);
         var rc = Win32.GetNamedSecurityInfoW(Long(path), Win32.SE_FILE_OBJECT, info, out _, out _, out _, out _, out var psd);
         var saclRead = _sacl;
@@ -328,7 +360,8 @@ public sealed class WindowsCollector
         }
         if (ancestor) a |= ObjAttr.Ancestor;
         var exec = ExecFormat.None;
-        if (!isDir && !ancestor && (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || (a & ObjAttr.Hidden) != 0))
+        var remote = attrs != uint.MaxValue && (attrs & (Win32.FILE_ATTRIBUTE_OFFLINE | Win32.FILE_ATTRIBUTE_RECALL_ON_OPEN | Win32.FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)) != 0;
+        if (!isDir && !ancestor && !remote && (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || (a & ObjAttr.Hidden) != 0))
             exec = Magic(path);
         _d.Objects.Add(new FsObject
         {
@@ -338,7 +371,7 @@ public sealed class WindowsCollector
             Btime = ftCreate == 0 ? null : DateTimeOffset.FromFileTime(ftCreate).ToUnixTimeSeconds(),
             Attributes = a, Exec = exec, SetHash = set.Hash, Depth = depth
         });
-        if (!isDir && !ancestor) Streams(path);
+        if (!ancestor && !remote) Streams(path);   // folders can carry hidden streams too
     }
 
     private void Streams(string path)
@@ -374,16 +407,39 @@ public sealed class WindowsCollector
         var known = _d.Principals.Select(p => p.Id).ToHashSet();
         foreach (var sid in _sids.Where(s => !known.Contains(s)))
         {
-            try
-            {
-                var name = new SecurityIdentifier(sid).Translate(typeof(NTAccount)).Value;
-                _d.Principals.Add(new Principal { Id = sid, Name = WellKnown.Name(sid) ?? name, Kind = sid.StartsWith("S-1-5-21-") ? PrincipalKind.User : PrincipalKind.WellKnown });
-            }
-            catch (IdentityNotMappedException)
-            {
-                _d.Principals.Add(new Principal { Id = sid, Name = sid, Kind = PrincipalKind.User, Resolved = false });
-            }
+            var (name, use, err) = LookupSid(sid);
+            _d.Principals.Add(Resolve(sid, name, use, err));
+            if (err is not (0 or Win32.ERROR_NONE_MAPPED)) Error("(names)", $"LookupAccountSid {sid}", err);
         }
+    }
+
+    /// <summary>
+    /// What a SID found in an ACL is. Windows says whether it is a person or a group; a domain group must not be reported as
+    /// an individual. Only "none mapped" means the account was deleted: a domain controller that does not answer is not that.
+    /// </summary>
+    public static Principal Resolve(string sid, string? name, int use, int err)
+    {
+        var known = WellKnown.Name(sid);
+        if (err == Win32.ERROR_NONE_MAPPED && known is null) return new Principal { Id = sid, Name = sid, Kind = PrincipalKind.User, Resolved = false };
+        if (err != 0) return new Principal { Id = sid, Name = known ?? sid, Kind = PrincipalKind.WellKnown };
+        var kind = use switch
+        {
+            1 when WellKnown.IsAccountDomainSid(sid) => PrincipalKind.User,
+            2 or 4 when WellKnown.IsAccountDomainSid(sid) => PrincipalKind.Group,   // global/universal group, alias
+            _ => PrincipalKind.WellKnown
+        };
+        return new Principal { Id = sid, Name = known ?? name ?? sid, Kind = kind, Resolved = use != 6 };   // 6 = deleted account
+    }
+
+    private static (string? name, int use, int err) LookupSid(string sid)
+    {
+        byte[] bytes;
+        try { bytes = Sddl.WriteSid(sid); } catch (Exception) { return (null, 0, 1337 /* invalid SID */); }
+        var n = new char[260]; var dom = new char[260];
+        int cn = n.Length, cd = dom.Length;
+        if (!Win32.LookupAccountSidW(null, bytes, n, ref cn, dom, ref cd, out var use)) return (null, 0, Marshal.GetLastWin32Error());
+        var name = new string(n, 0, cn);
+        return (cd > 0 ? new string(dom, 0, cd) + "\\" + name : name, use, 0);
     }
 
     private void Error(string path, string op, int code) =>

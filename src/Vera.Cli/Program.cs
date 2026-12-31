@@ -19,9 +19,12 @@ public static class Program
         // Scan databases, bundles and signing keys describe the whole server's security: on Linux every file VERA
         // creates is owner-only from the moment it exists (umask 077), not world-readable until someone notices.
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) Vera.Collect.Linux.Native.umask(0x3F);
-        var a = new Args(argv);
+        Console.SetOut(new SafeWriter(Console.Out));
+        Console.SetError(new SafeWriter(Console.Error));
         try
         {
+            if (argv.Any(x => x is "--help" or "-h") || argv.Length == 0) return Help();
+            var a = new Args(argv);
             return a.Command switch
             {
                 "collect" => Collect(a),
@@ -56,15 +59,26 @@ public static class Program
                 "explain" => ExplainCmd(a),
                 "run-scheduled" => RunScheduled(a),
                 "version" or "--version" => Out($"VERA {typeof(Program).Assembly.GetName().Version?.ToString(3)} · SQLite {VeraStore.SqliteVersion}"),
-                _ => Help()
+                "help" => Help(),
+                _ => throw new ArgumentException($"Unknown command “{(a.Command.Length > 0 ? a.Command : argv[0])}”{Args.Suggest(a.Command, Commands)}. Run vera help for the list.")
             };
         }
-        catch (Exception ex) when (ex is System.Text.Json.JsonException or FileNotFoundException or HttpRequestException or SqliteException or LifecycleException or ArgumentException or KeyNotFoundException or InvalidOperationException or InvalidDataException or PlatformNotSupportedException)
+        catch (Exception ex)
         {
-            Ui.Error(ex.Message);
+            while (ex is AggregateException { InnerException: { } inner }) ex = inner;
+            Ui.Error(ex is UnauthorizedAccessException ? ex.Message + (Environment.IsPrivilegedProcess ? "" : OperatingSystem.IsWindows() ? " Try an elevated PowerShell." : " Try with sudo.") : ex.Message);
+            // the unexpected kinds keep their details within reach without filling the screen
+            if (Environment.GetEnvironmentVariable("VERA_DEBUG") is { Length: > 0 }) Console.Error.WriteLine(ex);
+            else if (ex is NullReferenceException or IndexOutOfRangeException or InvalidCastException) Ui.Note($"This looks like a defect in VERA ({ex.GetType().Name}). Set VERA_DEBUG=1 and run it again for details to report.");
             return 2;
         }
     }
+
+    private static readonly string[] Commands =
+    {
+        "collect", "remote", "import", "analyze", "scan", "findings", "finding", "plan", "remediated", "close", "accept", "access", "who", "classify", "review", "ask", "discover",
+        "diff", "timeline", "tail", "readiness", "report", "verify", "keygen", "rules", "scans", "lab", "setup", "notify", "explain", "run-scheduled", "version", "help"
+    };
 
     private static int Out(string s) { Console.WriteLine(s); return 0; }
 
@@ -75,7 +89,7 @@ public static class Program
 
               Collect
                 vera collect [--root /] [--include /dev/shm] [--exclude GLOB] [--depth N] [--out FILE.vbundle] [--sign KEY.pem] [--label TEXT]
-                vera remote --host user@server [--sudo] [--root /srv] [--out FILE.vbundle]
+                vera remote --host user@server [--sudo] [--root /srv] [--out FILE.vbundle] [--collector FILE]
                 vera import FILE.vbundle [--db vera.db]
                 vera scan [collect options] [--db vera.db]          collect + import + analyse in one step
 
@@ -108,7 +122,7 @@ public static class Program
               Evidence
                 vera report --out DIR [--sign KEY.pem] [--org NAME] [--bundles DIR]   sealed evidence pack
                 vera verify FILE.vbundle|DIR [--key PUB.pem]
-                vera keygen --out KEY.pem
+                vera keygen --out KEY.pem [--force]
                 vera rules | vera scans | vera version
 
               Setup and integrations
@@ -148,6 +162,7 @@ public static class Program
         if (_settingsRead) return;
         _settingsRead = true;
         try { if (Vera.Setup.VeraSettings.Find(a.Get("settings")) is { } f) _box = new(f.settings, f.path); }
+        catch (FileNotFoundException) { throw; }   // a settings file was named and is not there: do not carry on with other settings
         catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
         { Ui.Warn($"Settings not used ({ex.Message}). Run vera setup to fix them."); }
     }
@@ -173,12 +188,17 @@ public static class Program
         var id = a.Get("scan");
         if (id is null)
         {
-            var scans = s.Scans();
-            var host = a.Get("host");
-            var pick = host is null ? scans.LastOrDefault() : scans.LastOrDefault(x => x.HostName == host || x.HostId == host);
-            id = pick?.Id ?? throw new InvalidOperationException("No scans in the database yet. Run: vera scan");
+            var hostId = a.Get("host") is { } host ? HostId(s, host) : null;
+            id = s.LatestScan(hostId) ?? throw new InvalidOperationException("No scans in the database yet. Run: vera scan");
         }
         return s.LoadScan(id);
+    }
+
+    private static string HostId(VeraStore s, string host)
+    {
+        var all = s.Hosts();
+        return all.LastOrDefault(h => h.Name.Equals(host, StringComparison.OrdinalIgnoreCase) || h.Id == host)?.Id
+            ?? throw new KeyNotFoundException($"No host “{host}” in this database{(all.Count == 0 ? "" : ". It has: " + string.Join(", ", all.Select(h => h.Name).Distinct()))}");
     }
 
     // ───────────── collect ─────────────
@@ -245,37 +265,68 @@ public static class Program
         // the host goes on ssh's command line: never let it be read as an option (-oProxyCommand=…)
         if (host.StartsWith('-') || !System.Text.RegularExpressions.Regex.IsMatch(host, @"^([A-Za-z0-9._][A-Za-z0-9._-]*@)?[A-Za-z0-9.\-:\[\]]+$"))
             throw new ArgumentException($"--host must look like user@server, not “{host}”");
-        var self = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate the vera executable");
+        var self = Collector(a);
         var tmp = $"/tmp/vera-{Guid.NewGuid():N}";
         var sudo = a.Has("sudo") ? "sudo -n " : "";
-        var roots = string.Join(" ", a.All("root").Select(r => "--root " + Shell.Posix(r)));
+        // two levels of quoting: ArgumentList protects this computer's side, Shell.Posix the remote shell's
+        var roots = string.Concat(a.All("root").Select(r => " --root " + Shell.Posix(r)));
         var outPath = a.Get("out") ?? $"{host.Split('@').Last()}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.vbundle";
-        void Run(string file, string args)
+        void Run(string file, params string[] args)
         {
-            Ui.Step($"{file} {args}");
-            var p = Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = false })!;
-            p.WaitForExit();
-            if (p.ExitCode != 0) throw new InvalidOperationException($"{file} exited with {p.ExitCode}");
+            Ui.Step($"{file} {string.Join(' ', args)}");
+            var psi = new ProcessStartInfo(file) { UseShellExecute = false };
+            foreach (var x in args) psi.ArgumentList.Add(x);
+            Process p;
+            try { p = Process.Start(psi)!; }
+            catch (System.ComponentModel.Win32Exception) { throw new InvalidOperationException($"{file} was not found. vera remote uses the OpenSSH client of this computer; install it and try again."); }
+            using (p)
+            {
+                p.WaitForExit();
+                if (p.ExitCode != 0) throw new InvalidOperationException($"{file} exited with {p.ExitCode}");
+            }
         }
-        Run("ssh", $"-- {host} mkdir -m 700 {tmp}");
+        Run("ssh", "--", host, $"mkdir -m 700 {tmp}");
         try
         {
-            Run("scp", $"-q -- {Shell.Posix(self)} {host}:{tmp}/vera");
-            if (Directory.Exists(Path.Combine(AppContext.BaseDirectory, "config"))) Run("scp", $"-q -r -- {Shell.Posix(Path.Combine(AppContext.BaseDirectory, "config"))} {host}:{tmp}/config");
-            Run("ssh", $"-- {host} {sudo}{tmp}/vera collect {roots} --out {tmp}/scan.vbundle");
-            Run("ssh", $"-- {host} {sudo}chown $(id -u) {tmp}/scan.vbundle");
-            Run("scp", $"-q -- {host}:{tmp}/scan.vbundle {Shell.Posix(outPath)}");
+            Run("scp", "-q", "--", self, $"{host}:{tmp}/vera");
+            var cfg = Path.Combine(AppContext.BaseDirectory, "config");
+            if (Directory.Exists(cfg)) Run("scp", "-q", "-r", "--", cfg, $"{host}:{tmp}/config");
+            Run("ssh", "--", host, $"chmod 700 {tmp}/vera && {sudo}{tmp}/vera collect{roots} --settings none --out {tmp}/scan.vbundle");
+            Run("ssh", "--", host, $"{sudo}chown $(id -u) {tmp}/scan.vbundle");
+            Run("scp", "-q", "--", $"{host}:{tmp}/scan.vbundle", outPath);
         }
-        finally { Run("ssh", $"-- {host} {sudo}rm -rf {tmp}"); }
+        finally
+        {
+            // always remove the copy; a failure here must not hide the error that came first
+            try { Run("ssh", "--", host, $"{sudo}rm -rf {tmp}"); }
+            catch (InvalidOperationException ex) { Ui.Warn($"The temporary folder {tmp} may still be on {host}: {ex.Message}"); }
+        }
         Ui.Done($"Remote bundle: {outPath}. The collector was removed from {host}.");
         return 0;
+    }
+
+    /// <summary>The program copied to the server. It must be a Linux build: this one when VERA runs on Linux, otherwise one named or found nearby.</summary>
+    private static string Collector(Args a)
+    {
+        if (a.Get("collector") is { } c)
+        {
+            if (!File.Exists(c)) throw new FileNotFoundException($"No file at {c}");
+            using var f = File.OpenRead(c);
+            var head = new byte[4];
+            if (f.Read(head, 0, 4) != 4 || head[0] != 0x7F || head[1] != 'E' || head[2] != 'L' || head[3] != 'F') throw new ArgumentException($"{c} is not a Linux program. Use the vera file from the vera-linux-x64 download.");
+            return Path.GetFullPath(c);
+        }
+        if (OperatingSystem.IsLinux()) return Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate the vera executable");
+        foreach (var d in new[] { "vera-linux-x64", Path.Combine("..", "vera-linux-x64"), Path.Combine("..", "..", "vera-linux-x64") })
+            if (Path.Combine(AppContext.BaseDirectory, d, "vera") is var p && File.Exists(p)) return Path.GetFullPath(p);
+        throw new InvalidOperationException("Scanning a Linux server from Windows needs the Linux program too. Download vera-linux-x64 from the same release, extract it next to this folder, or name the file with --collector.");
     }
 
     private static int Import(Args a)
     {
         var file = a.Positional(0) ?? throw new ArgumentException("vera import FILE.vbundle");
         var v = ScanBundle.Verify(file, a.Get("key") is { } k ? File.ReadAllText(k) : null);
-        if (!v.ChecksumsOk) throw new InvalidDataException("Bundle failed verification: " + string.Join("; ", v.Problems));
+        if (!v.Ok) throw new InvalidDataException("Bundle failed verification: " + string.Join("; ", v.Problems));
         Ui.Done($"Bundle verified: checksums ok{(v.SignatureOk is null ? ", unsigned" : v.SignatureOk == true ? ", signature ok" : "")}");
         var d = ScanBundle.Read(file);
         using var s = Store(a);
@@ -307,16 +358,22 @@ public static class Program
 
     private static int AnalyzeScan(Args a, VeraStore s, ScanData d)
     {
+        if (s.NewerAnalysed(d.Scan) is { } newer)
+        {
+            Ui.Warn($"Scan {d.Scan.Id} is older than {newer}, which this host's findings already reflect. It is kept for history and comparison, but no finding is changed: an old scan cannot prove or disprove a later fix.");
+            return 0;
+        }
         FindingRegister reg; Analyzer.Outcome o;
         if (Settings(a) is { Classification.Count: > 0 } st) Vera.Setup.ClassificationSync.Apply(st, s, d.Host);
         using (Perf.Stage("load register")) reg = s.LoadRegister();
         using (Perf.Stage("analyze")) o = Analyzer.Analyze(d, reg, s.Classifications(d.Host.Id), Cfg(a), Base(a), s.Reviews(d.Host.Id), a.Date("now"));
-        using (Perf.Stage("save register")) s.SaveRegister(reg);
+        using (Perf.Stage("save register")) { s.SaveRegister(reg); s.MarkAnalysed(d.Scan); }
         Ui.Done($"Rules run: {o.Rules.RulesRun.Count} · observations: {o.Rules.Observations.Count} · new findings: {o.Applied.New.Count}");
         foreach (var f in o.Applied.Verified) Ui.Stamp($"{f.Id} VERIFIED  {f.Title}");
-        foreach (var f in o.Applied.NoLongerApplies) Ui.Note($"{f.Id} closed, no longer applies (same scan, new classification or baseline; not a fix): {f.Title}");
+        foreach (var f in o.Applied.NoLongerApplies) Ui.Note($"{f.Id} closed, no longer applies (classification, baseline or policy changed; not a fix): {f.Title}");
         foreach (var f in o.Applied.VerificationFailed) Ui.Warn($"{f.Id} verification failed: {f.Title}");
         foreach (var f in o.Applied.Reopened) Ui.Warn($"{f.Id} reopened: {f.Title}");
+        foreach (var f in o.Applied.AwaitingRescan) Ui.Note($"{f.Id} is marked remediated; run a new scan to verify it (this scan is from before the fix): {f.Title}");
         foreach (var (f, why) in o.Applied.NotVerifiable) Ui.Note($"{f.Id} not verified: {why}");
         foreach (var u in o.Rules.CannotEvaluate) Ui.Note($"{u.RuleId} could not evaluate {u.TargetKey}: {u.Reason}");
         foreach (var (r, e) in o.Rules.Failures) Ui.Error($"{r} failed: {e}");
@@ -330,12 +387,15 @@ public static class Program
         using var s = Store(a);
         var reg = s.LoadRegister();
         var hosts = s.Hosts().ToDictionary(h => h.Id, h => h.Name);
-        var status = a.Get("status") ?? "open";
+        var status = (a.Get("status") ?? "open").ToLowerInvariant();
+        if (status is not ("open" or "all")) status = Args.OneOf<FindingStatus>("--status (besides open and all)", status.Replace("-", "").Replace(" ", "")).ToString();
+        var rating = a.Get("rating") is { } rt ? Args.OneOf<Rating>("--rating", rt) : (Rating?)null;
+        var only = a.Get("host") is { } hn ? HostId(s, hn) : null;
         var rows = reg.Findings.Select(f => (f, i: reg.Latest(f.Id)))
             .Where(x => status == "all" || (status == "open" ? FindingRegister.IsOpen(x.f) : x.f.Status.ToString().Equals(status, StringComparison.OrdinalIgnoreCase)))
-            .Where(x => a.Get("rating") is not { } r || x.i?.Rating.ToString().Equals(r, StringComparison.OrdinalIgnoreCase) == true)
-            .Where(x => a.Get("host") is not { } h || hosts.GetValueOrDefault(x.f.HostId) == h)
-            .OrderByDescending(x => x.i?.Score ?? 0).ThenBy(x => x.f.Id).ToList();
+            .Where(x => rating is null || x.i?.Rating == rating)
+            .Where(x => only is null || x.f.HostId == only)
+            .OrderByDescending(x => x.i?.Score ?? 0).ThenBy(x => FindingRegister.IdNumber(x.f.Id)).ToList();
         if (a.Has("json"))
         {
             Console.WriteLine(Json.Write(rows.Select(x => new { x.f.Id, x.f.RuleId, Host = hosts.GetValueOrDefault(x.f.HostId), x.f.TargetKey, Status = x.f.Status.ToString(), Rating = x.i?.Rating.ToString(), x.i?.Score, x.f.Title })));
@@ -382,10 +442,10 @@ public static class Program
         return 0;
     }
 
-    private static int Plan(Args a) => Mutate(a, (r, id, who) => r.Plan(id, a.Get("owner") ?? throw new ArgumentException("--owner required"), DateOnly.Parse(a.Get("due") ?? throw new ArgumentException("--due required")), who, a.Date("now") ?? DateTimeOffset.UtcNow, a.Get("note")));
+    private static int Plan(Args a) => Mutate(a, (r, id, who) => r.Plan(id, a.Get("owner") ?? throw new ArgumentException("--owner required"), a.Day("due"), who, a.Date("now") ?? DateTimeOffset.UtcNow, a.Get("note")));
     private static int Remediated(Args a) => Mutate(a, (r, id, who) => r.MarkRemediated(id, who, a.Date("now") ?? DateTimeOffset.UtcNow, a.Get("note")));
     private static int Close(Args a) => Mutate(a, (r, id, who) => r.Close(id, who, a.Date("now") ?? DateTimeOffset.UtcNow, a.Get("note")));
-    private static int Accept(Args a) => Mutate(a, (r, id, who) => r.Accept(id, a.Get("justification") ?? "", a.Get("approver") ?? "", DateOnly.Parse(a.Get("expires") ?? throw new ArgumentException("--expires required")), who, a.Date("now") ?? DateTimeOffset.UtcNow));
+    private static int Accept(Args a) => Mutate(a, (r, id, who) => r.Accept(id, a.Get("justification") ?? "", a.Get("approver") ?? "", a.Day("expires"), who, a.Date("now") ?? DateTimeOffset.UtcNow));
 
     // ───────────── explain ─────────────
     private static int Access(Args a)
@@ -419,27 +479,48 @@ public static class Program
     private static int Classify(Args a)
     {
         using var s = Store(a);
-        var hostId = a.Get("host") is { } hn ? s.Hosts().First(h => h.Name == hn || h.Id == hn).Id : s.Hosts().LastOrDefault()?.Id ?? throw new InvalidOperationException("Import a scan first");
+        var hostId = a.Get("host") is { } hn ? HostId(s, hn) : s.Hosts().LastOrDefault()?.Id ?? throw new InvalidOperationException("Import a scan first");
         if (a.Get("import") is { } csv)
         {
-            var n = 0;
+            // read and check the whole file first: a mistake on line 40 must not leave 39 tags half-imported
+            var tags = new List<ClassificationTag>();
+            var no = 1;
             foreach (var line in File.ReadAllLines(csv).Skip(1))
             {
-                var f = line.Split(',');
-                if (f.Length < 3) continue;
-                var h = s.Hosts().FirstOrDefault(x => x.Name == f[0].Trim() || x.Id == f[0].Trim())?.Id ?? hostId;
-                s.Classify(new ClassificationTag { HostId = h, Path = f[1].Trim(), Level = Enum.Parse<Classification>(f[2].Trim(), true), SetBy = Environment.UserName, SetOn = DateTimeOffset.UtcNow });
-                n++;
+                no++;
+                if (line.Trim().Length == 0) continue;
+                var f = Csv.Row(line);
+                if (f.Count < 3) throw new InvalidDataException($"{csv}, line {no}: expected host,path,level");
+                try
+                {
+                    tags.Add(new ClassificationTag
+                    {
+                        HostId = f[0].Trim().Length == 0 ? hostId : HostId(s, f[0].Trim()), Path = f[1].Trim(), Level = Args.OneOf<Classification>("level", f[2]),
+                        SetBy = Environment.UserName, SetOn = DateTimeOffset.UtcNow
+                    });
+                }
+                catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException) { throw new InvalidDataException($"{csv}, line {no}: {ex.Message}"); }
             }
+            foreach (var t in tags) s.Classify(t);
+            var n = tags.Count;
             Ui.Done($"Imported {n} classification tags");
             return 0;
         }
         var path = a.Get("path") ?? throw new ArgumentException("--path required");
-        var level = Enum.Parse<Classification>(a.Get("level") ?? throw new ArgumentException("--level required"), true);
+        var level = Args.OneOf<Classification>("--level", a.Get("level"));
         s.Classify(new ClassificationTag { HostId = hostId, Path = path, Level = level, SetBy = a.Get("actor") ?? Environment.UserName, SetOn = DateTimeOffset.UtcNow });
         Ui.Done($"{path} is {level}. Run vera analyze to re-score.");
         return 0;
     }
+
+    /// <summary>A review decision is evidence: a mistyped one is refused, not recorded as something else.</summary>
+    private static ReviewChoice Choice(string? v) => v?.ToLowerInvariant() switch
+    {
+        "keep" => ReviewChoice.Keep,
+        "remove" => ReviewChoice.Remove,
+        "clarify" => ReviewChoice.NeedsClarification,
+        _ => throw new ArgumentException($"--decision must be keep, remove or clarify{(v is null ? "" : $", not “{v}”")}")
+    };
 
     private static int Review(Args a)
     {
@@ -448,8 +529,7 @@ public static class Program
         var path = a.Get("path") ?? throw new ArgumentException("--path required");
         if (a.Has("all"))
         {
-            var ch = (a.Get("decision") ?? "keep").ToLowerInvariant() switch { "keep" => ReviewChoice.Keep, "remove" => ReviewChoice.Remove, _ => ReviewChoice.NeedsClarification };
-            return LabCommands.ReviewAll(a, s, d, path, ch);
+            return LabCommands.ReviewAll(a, s, d, path, Choice(a.Get("decision") ?? "keep"));
         }
         if (a.Get("principal") is null)
         {
@@ -460,7 +540,7 @@ public static class Program
         }
         var pname = a.Get("principal")!;
         var pid = pname.StartsWith("sshkey:") ? pname : d.PrincipalByName(pname)?.Id ?? throw new KeyNotFoundException($"No principal {pname}");
-        var choice = (a.Get("decision") ?? "").ToLowerInvariant() switch { "keep" => ReviewChoice.Keep, "remove" => ReviewChoice.Remove, _ => ReviewChoice.NeedsClarification };
+        var choice = Choice(a.Get("decision"));
         var dec = new ReviewDecision { Id = Guid.NewGuid().ToString("N")[..12], HostId = d.Host.Id, ScanId = d.Scan.Id, Path = path, PrincipalId = pid, Decision = choice, Comment = a.Get("comment"), Reviewer = a.Get("reviewer") ?? Environment.UserName, DecidedOn = a.Date("now") ?? DateTimeOffset.UtcNow };
         s.AddReview(dec);
         if (choice == ReviewChoice.Remove)
@@ -498,7 +578,7 @@ public static class Program
         var eng = new DiscoveryEngine(d, new ClassificationResolver(s.Classifications(d.Host.Id), d.Host.Id, d.Platform), Cfg(a), since);
         var r = eng.Run(q);
         if (a.Has("json")) { Console.WriteLine(Json.Write(r)); return 0; }
-        Console.WriteLine($"{Ui.Bold(q.Name)}  {Ui.Dim}{r.Rows.Count} result(s) from {r.Scanned:N0} objects in {r.Milliseconds:N0} ms{Ui.Reset}");
+        Console.WriteLine($"{Ui.Bold(q.Name)}  {Ui.Dim}{(r.Truncated ? "the first " : "")}{r.Rows.Count} result(s) from {r.Scanned:N0} objects in {r.Milliseconds:N0} ms{Ui.Reset}");
         Console.WriteLine($"{q.Why}\n{Ui.Dim}Equivalent: {q.Command}{Ui.Reset}\n");
         Ui.Table(new[] { "Path", "Type", "Owner", "Permissions", "Note" }, r.Rows.Select(x => new[] { x.Path, x.Type, x.Owner, x.Permissions, x.Note }));
         return 0;
@@ -632,10 +712,10 @@ public static class Program
         var task = Task.Run(async () =>
         {
             await foreach (var e in Vera.Timeline.LinuxEventReader.Tail("live", path, u => names.GetValueOrDefault(u), cts.Token))
-                if (filter is null || (e.Path is not null && e.Path.StartsWith(filter)))
+                if (filter is null || (e.Path is not null && PathUtil.IsUnderOrEqual(e.Path, filter.Length > 1 ? filter.TrimEnd('/') : filter, Platform.Linux)))
                     Console.WriteLine($"{e.Time:HH:mm:ss}  {e.EventType,-20} {e.Path ?? ""}  {e.Detail}");
         });
-        task.Wait();
+        try { task.Wait(); } catch (AggregateException ex) when (ex.InnerException is OperationCanceledException) { }
         return 0;
     }
 
@@ -676,13 +756,17 @@ public static class Program
         var reg = s.LoadRegister();
         var scans = s.Hosts().Select(h => s.LatestScan(h.Id)).Where(x => x is not null).Select(x => s.LoadScan(x!)).ToList();
         var changes = new Dictionary<string, List<DiffItem>>();
-        foreach (var d in scans) if (s.PreviousScan(d.Scan.Id) is { } p) changes[d.Host.Name] = SnapshotDiff.Compare(s.LoadScan(p), d);
+        var keep = scans.Select(d => d.Scan.Id).ToHashSet();
+        foreach (var d in scans) if (s.PreviousScan(d.Scan.Id) is { } p) { keep.Add(p); changes[d.Host.Name] = SnapshotDiff.Compare(s.LoadScan(p), d); }
         var input = new ReportInput { Register = reg, Scans = scans, Tags = s.Classifications(), Reviews = s.Reviews(), Changes = changes, Organisation = a.Get("org") ?? Settings(a)?.OrganisationForReports ?? "", Now = a.Date("now") ?? DateTimeOffset.UtcNow };
         var dir = a.Get("out") ?? Path.Combine(Settings(a)?.Storage.Evidence ?? "", $"evidence-{DateTime.UtcNow:yyyyMMdd-HHmm}");
         var bdir = a.Get("bundles") ?? (Settings(a)?.Storage.Bundles is { Length: > 0 } sb ? sb : "bundles");
-        var bundles = Directory.Exists(bdir) ? Directory.GetFiles(bdir, "*.vbundle") : Array.Empty<string>();
-        var files = ReportBuilder.EvidencePack(input, dir, a.Has("no-bundles") ? Array.Empty<string>() : bundles, Signer(a));
-        Ui.Done($"Evidence pack: {dir} ({files.Count} files{(Signer(a) is not null ? ", signed" : "")})");
+        // the scans the reports are about: each host's latest and the one it is compared with, not every bundle ever kept
+        bool Belongs(string f) { try { return keep.Contains(ScanBundle.Manifest(f).ScanId); } catch (Exception ex) when (ex is InvalidDataException or IOException or System.Text.Json.JsonException or ArgumentNullException) { return false; } }
+        var bundles = Directory.Exists(bdir) && !a.Has("no-bundles") ? Directory.GetFiles(bdir, "*.vbundle").Where(Belongs).ToArray() : Array.Empty<string>();
+        using var signer = Signer(a);
+        var files = ReportBuilder.EvidencePack(input, dir, bundles, signer);
+        Ui.Done($"Evidence pack: {dir} ({files.Count} files{(signer is not null ? ", signed" : "")})");
         foreach (var f in files.Where(f => f.StartsWith("reports/"))) Console.WriteLine($"  {f}");
         return 0;
     }
@@ -694,9 +778,13 @@ public static class Program
         if (Directory.Exists(target))
         {
             var (ok, problems) = ReportBuilder.VerifyPack(target, key);
-            if (ok) Ui.Stamp("Evidence pack intact"); else foreach (var p in problems) Ui.Error(p);
+            var signed = File.Exists(Path.Combine(target, "SHA256SUMS.sig"));
+            if (ok) Ui.Stamp($"Evidence pack intact{(signed && key is not null ? " and signed by the given key" : "")}"); else foreach (var p in problems) Ui.Error(p);
+            if (ok && !signed) Ui.Note("Not signed: the checksums show no accidental change, but anyone could have rebuilt the pack.");
+            if (ok && signed && key is null) Ui.Note("Signature checked against the key inside the pack; pass a trusted key with --key to prove who signed it.");
             return ok ? 0 : 1;
         }
+        if (!File.Exists(target)) throw new FileNotFoundException($"No file or folder at {target}");
         var v = ScanBundle.Verify(target, key);
         if (v.Ok) Ui.Stamp($"Bundle intact{(v.SignatureOk == true ? " and signed" : "")}");
         foreach (var p in v.Problems) (v.Ok ? (Action<string>)Ui.Note : Ui.Error)(p);
@@ -706,10 +794,11 @@ public static class Program
     private static int Keygen(Args a)
     {
         var path = a.Get("out") ?? "vera-signing.pem";
+        // replacing a key would leave every earlier signature without the key that proves it
+        if (File.Exists(path) && !a.Has("force")) throw new InvalidOperationException($"{path} already exists. Keep it (evidence signed with it needs it), choose another --out, or replace it with --force.");
         using var k = ScanBundle.NewKey();
-        File.WriteAllText(path, k.ExportPkcs8PrivateKeyPem());
+        Vera.Setup.SecretStore.WriteRestricted(path, k.ExportPkcs8PrivateKeyPem(), machine: false);
         File.WriteAllText(Path.ChangeExtension(path, ".pub.pem"), k.ExportSubjectPublicKeyInfoPem());
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         Ui.Done($"Signing key {path}; share {Path.ChangeExtension(path, ".pub.pem")} with whoever verifies your evidence");
         return 0;
     }
@@ -729,15 +818,18 @@ public static class Program
         var st = Settings(a) ?? throw new InvalidOperationException("No settings. Run vera setup first.");
         var logDir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(st.Storage.Database))!, "logs");
         Directory.CreateDirectory(logDir);
+        foreach (var old in Directory.GetFiles(logDir, "run-*.log").Where(f => File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-180))) try { File.Delete(old); } catch (IOException) { }
         var log = Path.Combine(logDir, $"run-{DateTime.Now:yyyyMMdd-HHmmss}.log");
         using var file = new StreamWriter(log) { AutoFlush = true };
-        var console = Console.Out;
-        Console.SetOut(new Tee(console, file));
+        var (console, errors) = (Console.Out, Console.Error);
+        var both = TextWriter.Synchronized(file);   // errors belong in the log above all
+        Console.SetOut(new Tee(console, both));
+        Console.SetError(new Tee(errors, both));
         var failures = 0;
         try
         {
             Ui.Step($"VERA {typeof(Program).Assembly.GetName().Version?.ToString(3)} scheduled run on {Environment.MachineName}, {DateTime.Now:yyyy-MM-dd HH:mm}");
-            try { Scan(a); } catch (Exception ex) { failures++; Ui.Error($"Scan of this computer failed: {ex.Message}"); }
+            try { if (Scan(a) != 0) failures++; } catch (Exception ex) { failures++; Ui.Error($"Scan of this computer failed: {ex.Message}"); }
             if (st.Mode == "workstation")
                 foreach (var h in st.Scope.Remote)
                 {
@@ -758,7 +850,7 @@ public static class Program
                 try { Report(a); } catch (Exception ex) { failures++; Ui.Error($"Evidence pack failed: {ex.Message}"); }
             Ui.Done($"Run finished{(failures > 0 ? $" with {failures} problem(s)" : "")}. Log: {log}");
         }
-        finally { Console.SetOut(console); }
+        finally { Console.SetOut(console); Console.SetError(errors); }
         return failures == 0 ? 0 : 1;
     }
 
@@ -769,6 +861,7 @@ public static class Program
         public override void Write(char c) { a.Write(c); b.Write(c); }
         public override void Write(string? s) { a.Write(s); b.Write(s is null ? null : Ansi.Replace(s, "")); }
         public override void WriteLine(string? s) { a.WriteLine(s); b.WriteLine(s is null ? null : Ansi.Replace(s, "")); }
+        public override void WriteLine() { a.WriteLine(); b.WriteLine(); }
     }
 
     private static int Rules(Args a)

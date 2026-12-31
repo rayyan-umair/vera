@@ -132,6 +132,8 @@ vera remote --host auditor@server --sudo --root /srv --out server.vbundle
 vera import server.vbundle
 ```
 
+From Windows, extract the `vera-linux-x64` download next to VERA (or name its `vera` file with `--collector`): that is the program copied to the server.
+
 The collector is copied to a private temporary folder, run, and deleted; only the bundle comes back. Setup can list such servers, so the scheduled scan collects them too.
 
 On Windows, open `out\vera-app-win-x64\VERA.exe` for the desktop app. On first run it offers the setup wizard. The command-line program it uses for scheduled scans is beside it in `cli\vera.exe`.
@@ -164,7 +166,7 @@ CI (`.github/workflows/ci.yml`) runs on every push and pull request:
 
 A tag `vX.Y.Z` builds self-contained programs for Linux and Windows (the CLI, and the desktop app with the CLI inside), writes `SHA256SUMS`, and signs it when a `RELEASE_SIGNING_KEY` secret is set. It then publishes a release page with the notes from `CHANGELOG.md`.
 
-A hyphenated tag such as `v0.4.0-rc.1` is published as a pre-release. The workflow refuses a tag that doesn't match the version in `Directory.Build.props`, or that has no section in the changelog.
+A hyphenated tag such as `v0.5.0-rc.1` is published as a pre-release. The workflow refuses a tag that doesn't match the version in `Directory.Build.props`, or that has no section in the changelog.
 
 ---
 

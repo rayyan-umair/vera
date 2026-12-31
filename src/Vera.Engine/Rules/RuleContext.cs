@@ -27,6 +27,21 @@ public sealed class RuleContext
 
     public IEnumerable<FsObject> Targets => D.Objects.Where(o => !o.IsAncestor && o.Type is ObjectType.File or ObjectType.Directory);
 
+    /// <summary>
+    /// Whether an entry is set at this object as far as the scan can tell: explicit, or inherited into a scan root from a
+    /// parent outside the scan. The second case has no other object to be reported on (a new folder on C:\ inherits
+    /// "Users: create files", for example).
+    /// </summary>
+    public bool Introduced(FsObject o, PermissionEntry e) => !e.IsInherited || IsTopRoot(o);
+
+    private HashSet<string>? _topRoots;
+    private bool IsTopRoot(FsObject o) => (_topRoots ??= D.Scan.Roots
+        .Where(r => !D.Scan.Roots.Any(q => PathUtil.IsStrictlyUnder(r, q, P))).ToHashSet(P == Platform.Windows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)).Contains(o.Path);
+
+    /// <summary>The icacls command that removes one entry; an inherited one has to be turned into an explicit copy first.</summary>
+    public static string DropEntry(FsObject o, PermissionEntry e, string kind, string who) =>
+        (e.IsInherited ? $"icacls {Shell.Pwsh(o.Path)} /inheritance:d; " : "") + $"icacls {Shell.Pwsh(o.Path)} /remove:{kind} {who}";
+
     // ── broad principals ──
     private HashSet<int>? _broadGids;
     public HashSet<int> BroadGids => _broadGids ??= Cfg.BroadGroups.Linux
@@ -117,13 +132,15 @@ public sealed class RuleContext
         {
             var paths = g.Select(h => h.o).OrderBy(o => o.Path.Length).ToList();
             var tops = new List<(FsObject top, List<FsObject> aff)>();
-            var topSet = new HashSet<string>(P == Platform.Windows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            var topSet = new Dictionary<string, List<FsObject>>(P == Platform.Windows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             foreach (var o in paths)
             {
-                string? anc = o.ParentPath; string? owner = null;
-                while (anc is not null) { if (topSet.Contains(anc)) { owner = anc; break; } anc = PathUtil.Parent(anc); }
-                if (owner is null) { topSet.Add(o.Path); tops.Add((o, new List<FsObject>())); }
-                else tops.First(t => t.top.Path.Equals(owner, P == Platform.Windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)).aff.Add(o);
+                string? anc = o.ParentPath; List<FsObject>? owner = null;
+                while (anc is not null && !topSet.TryGetValue(anc, out owner)) anc = PathUtil.Parent(anc);
+                if (owner is not null) { owner.Add(o); continue; }
+                if (topSet.ContainsKey(o.Path)) continue;
+                var aff = topSet[o.Path] = new List<FsObject>();
+                tops.Add((o, aff));
             }
             foreach (var t in tops) yield return (t.top, t.aff, g.Key);
         }

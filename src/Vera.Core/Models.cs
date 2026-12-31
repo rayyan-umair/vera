@@ -353,6 +353,8 @@ public sealed class Finding
     public DateTimeOffset Created { get; set; }
     public DateTimeOffset? ClosedOn { get; set; }
     public string? LastNote { get; set; }
+    /// <summary>Access-review findings: the scan the reviewer decided on. Only a later scan can prove the removal.</summary>
+    public string? RaisedInScan { get; set; }
 }
 
 public sealed class FindingInstance

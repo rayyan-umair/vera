@@ -41,6 +41,17 @@ public static class Program
             File.WriteAllText(args[1], Vera.Core.Json.Write(d, false));
             return 0;
         }
+        // every test file goes under one folder that is removed at the end: leftovers with odd owners used to show up in later lab scans
+        var temp = Path.Combine(Path.GetTempPath(), "vera-tests-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(temp);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, (UnixFileMode)0b111_101_101);
+        foreach (var v in new[] { "TMPDIR", "TMP", "TEMP" }) Environment.SetEnvironmentVariable(v, temp);
+        try { return RunAll(args); }
+        finally { try { Directory.Delete(temp, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.WriteLine($"left behind: {temp}"); } }
+    }
+
+    private static int RunAll(string[] args)
+    {
         var filter = args.FirstOrDefault(a => !a.StartsWith("--"));
         var tests = typeof(Program).Assembly.GetTypes()
             .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.GetCustomAttribute<TestAttribute>() is not null).Select(m => (t, m)))

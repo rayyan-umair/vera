@@ -409,7 +409,7 @@ public static class Payloads
     public static object Slack(IReadOnlyList<VeraEvent> events)
     {
         var (subject, body) = Text(events);
-        return new { text = subject, blocks = new object[] { new { type = "section", text = new { type = "mrkdwn", text = $"*{Esc(subject)}*\n```{Esc(body)}```" } } } };
+        return new { text = subject, blocks = new object[] { new { type = "section", text = new { type = "mrkdwn", text = Clip($"*{Esc(subject)}*\n```{Esc(body)}", 2990) + "```"   /* Slack refuses a section over 3,000 characters */ } } } };
         static string Esc(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
     }
 
@@ -451,8 +451,8 @@ public static class Payloads
         var host = string.IsNullOrWhiteSpace(e.Host) ? "-" : e.Host.Replace(' ', '_');
         var sd = e.FindingId is null ? "-" : $"[vera@32473 finding=\"{Sd(e.FindingId)}\" rating=\"{e.Rating}\" score=\"{e.Score}\" rule=\"{Sd(e.Rule ?? "")}\"]";
         var msg = e.FindingId is null ? $"{e.Label}: {e.Title}{(e.Detail is null ? "" : " · " + e.Detail)}" : $"{e.Label}: {e.FindingId} {e.Rating} {e.Title}{(e.Target is null ? "" : " · " + e.Target)}";
-        return $"<{16 * 8 + sev}>1 {e.Time.UtcDateTime:yyyy-MM-ddTHH:mm:ss.fffZ} {host} vera - {e.Kind} {sd} {msg}";
-        static string Sd(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("]", "\\]");
+        return $"<{16 * 8 + sev}>1 {e.Time.UtcDateTime:yyyy-MM-ddTHH:mm:ss.fffZ} {host} vera - {e.Kind} {sd} {new string(msg.Select(c => char.IsControl(c) ? ' ' : c).ToArray())}";   // a line break in a file name must not start a second message
+        static string Sd(string s) => new string(s.Where(c => !char.IsControl(c)).ToArray()).Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("]", "\\]");
     }
 
     private static string Clip(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";

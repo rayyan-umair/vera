@@ -26,6 +26,7 @@ public sealed class VeraStore : IDisposable
     {
         ("hosts", typeof(HostInfo), false, "id", Array.Empty<string>()),
         ("scans", typeof(ScanInfo), false, "id", new[] { "host_id" }),
+        ("scan_hosts", typeof(HostInfo), true, null, new[] { "scan_id" }),
         ("fs_objects", typeof(FsObject), true, null, new[] { "scan_id, path", "scan_id, set_hash" }),
         ("permission_sets", typeof(PermissionSet), true, null, new[] { "scan_id, hash" }),
         ("streams", typeof(StreamInfo), true, null, new[] { "scan_id" }),
@@ -53,12 +54,32 @@ public sealed class VeraStore : IDisposable
         foreach (var (table, type, perScan, pk, idx) in Schema)
         {
             _db.Exec(Mapper.CreateTable(type, table, perScan ? new[] { ("scan_id", "TEXT NOT NULL") } : null, pk));
+            // a database from an earlier version lacks columns added since: add them empty
+            var have = Columns(table);
+            foreach (var p in Mapper.Props(type).Where(p => !have.Contains(Mapper.Col(p.Name)))) _db.Exec($"ALTER TABLE {table} ADD COLUMN \"{Mapper.Col(p.Name)}\" {Mapper.SqlType(p.PropertyType)}");
             var n = 0;
             foreach (var i in idx) _db.Exec($"CREATE INDEX IF NOT EXISTS ix_{table}_{n++} ON {table} ({i})");
         }
         _db.Exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)");
         _db.Exec("INSERT OR IGNORE INTO meta VALUES ('schema', '3')");
     }
+
+    private HashSet<string> Columns(string table)
+    {
+        using var st = _db.Prepare($"PRAGMA table_info({table})");
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (st.Step()) if (st.Text(1) is { } c) set.Add(c);
+        return set;
+    }
+
+    private string? Meta(string key)
+    {
+        using var st = _db.Prepare("SELECT value FROM meta WHERE key = ?");
+        st.BindAll(key);
+        return st.Step() ? st.Text(0) : null;
+    }
+
+    private void SetMeta(string key, string value) { using var st = _db.Prepare("INSERT OR REPLACE INTO meta VALUES (?, ?)"); st.BindAll(key, value).Step(); }
 
     public static string SqliteVersion => SqliteDb.Version;
 
@@ -125,7 +146,9 @@ public sealed class VeraStore : IDisposable
         {
             var id = d.Scan.Id;
             foreach (var (table, _, perScan, _, _) in Schema.Where(s => s.perScan)) _db.Exec($"DELETE FROM {table} WHERE scan_id = '{id.Replace("'", "''")}'");
-            Insert("hosts", new[] { d.Host }, replace: true);
+            // the host as this scan saw it (audit rules, PATH) stays with the scan; the shared row follows the newest scan only
+            Insert("scan_hosts", new[] { d.Host }, id);
+            if (!Ordered(d.Host.Id).Any(s => s.Finished > d.Scan.Finished)) Insert("hosts", new[] { d.Host }, replace: true);
             Insert("scans", new[] { d.Scan }, replace: true);
             Insert("fs_objects", d.Objects, id);
             Insert("permission_sets", d.Sets.Values, id);
@@ -149,7 +172,7 @@ public sealed class VeraStore : IDisposable
         var d = new ScanData
         {
             Scan = scan,
-            Host = Select<HostInfo>("hosts", "id = ?", scan.HostId).Single(),
+            Host = Select<HostInfo>("scan_hosts", "scan_id = ?", scanId).FirstOrDefault() ?? Select<HostInfo>("hosts", "id = ?", scan.HostId).Single(),
             Objects = LoadObjects(scanId),
             Sets = Select<PermissionSet>("permission_sets", "scan_id = ?", scanId).ToDictionary(s => s.Hash),
             Streams = Select<StreamInfo>("streams", "scan_id = ?", scanId),
@@ -178,36 +201,63 @@ public sealed class VeraStore : IDisposable
         }).ToList();
     }
 
-    public string? LatestScan(string hostId) => Scans(hostId).LastOrDefault()?.Id;
+    /// <summary>Scan records in time order, without counting their rows (that is slow on a large database).</summary>
+    private List<ScanInfo> Ordered(string? hostId = null) =>
+        (hostId is null ? Select<ScanInfo>("scans") : Select<ScanInfo>("scans", "host_id = ?", hostId)).OrderBy(s => s.Finished).ToList();
+
+    public string? LatestScan(string? hostId = null) => Ordered(hostId).LastOrDefault()?.Id;
     public string? PreviousScan(string scanId)
     {
-        var all = Scans();
-        var me = all.FirstOrDefault(s => s.Id == scanId);
-        return me is null ? null : all.Where(s => s.HostId == me.HostId && s.Finished < me.Finished).LastOrDefault()?.Id;
+        var me = Select<ScanInfo>("scans", "id = ?", scanId).FirstOrDefault();
+        return me is null ? null : Ordered(me.HostId).LastOrDefault(s => s.Finished < me.Finished)?.Id;
     }
+
+    /// <summary>
+    /// The newer scan this host's findings were already judged on, or null when <paramref name="scan"/> may be applied.
+    /// Applying an older scan would "verify" or "reopen" findings from how the system used to be.
+    /// </summary>
+    public string? NewerAnalysed(ScanInfo scan)
+    {
+        var last = Meta("analysed:" + scan.HostId);
+        // databases from before this was recorded: the newest scan that raised or saw a finding
+        var id = last ?? Ordered(scan.HostId).LastOrDefault(s => Scalar("SELECT COUNT(*) FROM finding_instances WHERE scan_id = ?", s.Id) > 0)?.Id;
+        if (id is null || id == scan.Id) return null;
+        return Select<ScanInfo>("scans", "id = ?", id).FirstOrDefault() is { } s2 && s2.Finished > scan.Finished ? id : null;
+    }
+
+    public void MarkAnalysed(ScanInfo scan) => SetMeta("analysed:" + scan.HostId, scan.Id);
     public List<HostInfo> Hosts() => Select<HostInfo>("hosts");
 
     // ───── register ─────
     public FindingRegister LoadRegister()
     {
-        var r = new FindingRegister();
-        r.Findings.AddRange(Select<Finding>("findings").OrderBy(f => f.Id, StringComparer.Ordinal));
+        var r = new FindingRegister { Revision = Rev() };
+        r.Findings.AddRange(Select<Finding>("findings").OrderBy(f => FindingRegister.IdNumber(f.Id)));
         r.Instances.AddRange(Select<FindingInstance>("finding_instances"));
         r.Events.AddRange(Select<FindingEvent>("finding_events").OrderBy(e => e.Time));
         r.Acceptances.AddRange(Select<RiskAcceptance>("risk_acceptances"));
         return r;
     }
 
+    private long Rev() => long.TryParse(Meta("register"), out var n) ? n : 0;
+
+    /// <summary>
+    /// Saves the register as a whole. If another program saved it after <paramref name="r"/> was loaded, saving would drop
+    /// that work (a plan entered in the app while a scheduled scan was analysing), so it is refused and nothing changes.
+    /// </summary>
     public void SaveRegister(FindingRegister r)
     {
         _db.InTransaction(() =>
         {
+            if (Rev() != r.Revision) throw new LifecycleException("The findings were changed by another VERA window or a scheduled scan in the meantime. Nothing was saved; please try again.");
+            SetMeta("register", (r.Revision + 1).ToString());
             _db.Exec("DELETE FROM findings; DELETE FROM finding_instances; DELETE FROM finding_events; DELETE FROM risk_acceptances");
             Insert("findings", r.Findings);
             Insert("finding_instances", r.Instances);
             Insert("finding_events", r.Events);
             Insert("risk_acceptances", r.Acceptances);
         });
+        r.Revision++;
     }
 
     // ───── classification, reviews, queries ─────

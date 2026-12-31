@@ -38,6 +38,15 @@ jobs:
       - run: dotnet build tests/Vera.Tests -c Release
       - name: tests, including the kernel oracle and the Linux lab (need root)
         run: sudo -E env "PATH=$PATH" VERA_SETTINGS=none dotnet run --project tests/Vera.Tests -c Release --no-build
+      # Opens every page and asks every example question on a virtual screen: a mistake in a page's markup only shows when it is drawn.
+      - name: desktop app opens every page
+        run: |
+          sudo apt-get install -y xvfb libice6 libsm6 libfontconfig1 libxrandr2 libxi6 libxcursor1
+          dotnet build src/Vera.App -c Release
+          vera() { dotnet src/Vera.Cli/bin/Release/net10.0/vera.dll "$@" --db /tmp/app.db --config config --settings none; }
+          vera lab import-windows-fixture --pass 1 && vera analyze && vera lab import-windows-fixture --pass 2 && vera analyze
+          export VERA_SETTINGS=none
+          timeout 120 xvfb-run -a dotnet src/Vera.App/bin/Release/net10.0/VERA.dll /tmp/app.db --self-test || { cat ~/.local/share/VERA/vera-app.log; exit 1; }
 
   windows:
     name: windows (build, tests, desktop app)
@@ -50,5 +59,17 @@ jobs:
       - run: dotnet build tests/Vera.Tests -c Release
       - run: dotnet run --project tests/Vera.Tests -c Release --no-build
       - run: dotnet build src/Vera.App -c Release
+      - name: desktop app opens every page
+        shell: pwsh
+        run: |
+          $env:VERA_SETTINGS = 'none'; $db = "$env:RUNNER_TEMP\app.db"; $vera = 'src/Vera.Cli/bin/Release/net10.0/vera.dll'
+          foreach ($pass in 1, 2) {
+            dotnet $vera lab import-windows-fixture --pass $pass --db $db --config config; if ($LASTEXITCODE) { exit 1 }
+            dotnet $vera analyze --db $db --config config; if ($LASTEXITCODE) { exit 1 }
+          }
+          $p = Start-Process src/Vera.App/bin/Release/net10.0/VERA.exe -ArgumentList "`"$db`"", '--self-test' -PassThru
+          $null = $p.Handle   # keeps the exit code readable after the process ends
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Error 'the app did not finish its self-test in two minutes' }
+          if ($p.ExitCode -ne 0) { Get-Content "$env:LOCALAPPDATA\VERA\vera-app.log" -ErrorAction SilentlyContinue; Write-Error "self-test exit code $($p.ExitCode)" }
       - name: desktop app code style
         run: dotnet format whitespace src/Vera.App --verify-no-changes

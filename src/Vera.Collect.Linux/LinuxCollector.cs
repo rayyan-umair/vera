@@ -31,7 +31,7 @@ public sealed class LinuxCollectOptions
 /// </summary>
 public sealed class LinuxCollector
 {
-    public const string Version = "0.3.0";
+    public const string Version = "0.4.1";
     private static readonly HashSet<string> SkipTop = new() { "/proc", "/sys", "/dev" };
     private static readonly HashSet<string> PseudoFs = new() { "proc", "sysfs", "cgroup", "cgroup2", "devpts", "mqueue", "debugfs", "tracefs", "securityfs", "pstore", "bpf", "configfs", "fusectl", "binfmt_misc", "autofs", "hugetlbfs", "efivarfs", "rpc_pipefs", "nsfs" };
 
@@ -41,7 +41,7 @@ public sealed class LinuxCollector
     private Dictionary<string, string> _pkg = new();
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     private bool _root;
-    private List<Regex2> _excl = new();
+    private Func<string, bool> _excluded = _ => false;
     private List<string> _temps = new() { "/tmp", "/var/tmp", "/dev/shm" };
     private readonly Dictionary<string, string> _mountType = new(StringComparer.Ordinal);
     private static readonly HashSet<string> LocalDiskFs = new() { "ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "reiserfs", "bcachefs", "vfat", "exfat", "ntfs", "ntfs3", "fuseblk" };
@@ -57,20 +57,20 @@ public sealed class LinuxCollector
     public static bool ShouldEnter(string path, string? fsType, IReadOnlyCollection<string> temps) =>
         fsType is null || LocalDiskFs.Contains(fsType) || (fsType == "tmpfs" && temps.Contains(path));
 
-    private sealed record Regex2(System.Text.RegularExpressions.Regex Rx);
-
     public LinuxCollector(LinuxCollectOptions o) => _o = o;
 
     public ScanData Collect()
     {
         var started = DateTimeOffset.UtcNow;
         _root = Native.geteuid() == 0;
-        _excl = _o.Exclude.Select(g => new Regex2(GlobRx(g))).ToList();
+        _excluded = PathUtil.Excluder(_o.Exclude, Platform.Linux);
         using (Perf.Stage("collect: host config"))
         {
             CollectHost();
             CollectPrincipals();
-            var allMounts = SafeRead("/proc/self/mountinfo") is { } mi ? Parsers.ParseMountInfo(mi) : new();
+            // PID 1's view first: inside the sandboxed scheduled service this process sees /usr and /etc mounted read-only,
+            // which is true for the service and wrong for everyone else on the machine
+            var allMounts = ((_root ? SafeRead("/proc/1/mountinfo") : null) is { Length: > 0 } init ? init : SafeRead("/proc/self/mountinfo")) is { } mi ? Parsers.ParseMountInfo(mi) : new();
             foreach (var m in allMounts) _mountType[m.Mountpoint] = m.FsType;   // the last mount on a path is the one in effect
             _d.Mounts = allMounts.Where(m => !PseudoFs.Contains(m.FsType)).ToList();
             CollectSudoers();
@@ -80,13 +80,12 @@ public sealed class LinuxCollector
         }
         using (Perf.Stage("collect: package map")) _pkg = LoadPackages();
 
-        var roots = _o.Roots.Concat(_o.Include.Where(Directory.Exists)).Distinct().ToList();
+        var roots = PathUtil.NormaliseRoots(_o.Roots.Concat(_o.Include.Where(Directory.Exists)), Platform.Linux);
         using (Perf.Stage("collect: walk"))
             foreach (var r in roots)
             {
-                var rp = r == "/" ? "/" : r.TrimEnd('/');
-                AddAncestors(rp);
-                Walk(rp);
+                AddAncestors(r);
+                Walk(r);
             }
         CollectSshKeys();
         _d.Sets = _sets;
@@ -105,9 +104,6 @@ public sealed class LinuxCollector
         using (Perf.Stage("collect: reindex")) _d.Reindex();
         return _d;
     }
-
-    private static System.Text.RegularExpressions.Regex GlobRx(string g) =>
-        new("^" + System.Text.RegularExpressions.Regex.Escape(g).Replace(@"\*\*", ".*").Replace(@"\*", "[^/]*") + "$");
 
     // ───────────── host ─────────────
     private void CollectHost()
@@ -219,18 +215,21 @@ public sealed class LinuxCollector
                 if (File.Exists(f)) _d.Errors.Add(new ScanError { Path = Display(f), Operation = "read sudoers", Code = Native.EACCES, Message = "Needs root" });
                 continue;
             }
-            var before = parse.Includes.Count + parse.IncludeDirs.Count;
             Parsers.ParseSudoers(Display(f), text, parse, Resolve);
-            foreach (var inc in parse.Includes.ToList()) queue.Enqueue(E(inc));
+            // a relative include is relative to the file that names it
+            string At(string inc) => inc.StartsWith('/') ? E(inc) : Path.Combine(Path.GetDirectoryName(f)!, inc);
+            foreach (var inc in parse.Includes.ToList()) queue.Enqueue(At(inc));
             foreach (var dir in parse.IncludeDirs.ToList())
             {
-                var real = E(dir);
-                if (Directory.Exists(real))
-                    foreach (var x in Directory.GetFiles(real).Order(StringComparer.Ordinal))
-                        if (!Path.GetFileName(x).Contains('.') && !Path.GetFileName(x).EndsWith('~')) queue.Enqueue(x);
+                var real = At(dir);
+                string[] files;
+                try { files = Directory.Exists(real) ? Directory.GetFiles(real) : Array.Empty<string>(); }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+                { _d.Errors.Add(new ScanError { Path = Display(real), Operation = "list sudoers folder", Code = Native.EACCES, Message = "Needs root" }); continue; }
+                foreach (var x in files.Order(StringComparer.Ordinal))
+                    if (!Path.GetFileName(x).Contains('.') && !Path.GetFileName(x).EndsWith('~')) queue.Enqueue(x);
             }
             parse.Includes.Clear(); parse.IncludeDirs.Clear();
-            _ = before;
         }
         _d.SudoRules = parse.Rules;
         _d.Host.SecurePath = parse.SecurePath.Select(p => p.TrimEnd('/')).ToList();
@@ -295,10 +294,9 @@ public sealed class LinuxCollector
                     if (line.StartsWith("/bin/") || line.StartsWith("/sbin/") || line.StartsWith("/lib")) map.TryAdd("/usr" + line, pkg);
                 }
             }
-            if (File.Exists(E("/var/lib/dpkg/info/diversions"))) { }
             return map;
         }
-        if (_o.EtcRoot.Length == 0 && Run("rpm", "-qa --qf [%{FILENAMES}\\t%{NAME}\\n]") is { } rpm)
+        if (_o.EtcRoot.Length == 0 && Run("rpm", "-qa --qf " + Parsers.RpmQuery) is { } rpm)
             foreach (var l in rpm.Split('\n'))
             {
                 var t = l.Split('\t');
@@ -340,7 +338,7 @@ public sealed class LinuxCollector
             if (_o.Depth is { } lim && depth >= lim) continue;
             names.Clear();
             var e = Native.ReadDir(dirBytes, names);
-            if (e != 0) { Error(dir, "opendir", e); continue; }
+            if (e != 0) Error(dir, names.Count == 0 ? "opendir" : "readdir (listing incomplete)", e);   // names read before the error are still recorded
             foreach (var nb in names)
             {
                 var name = Parsers.DecodeName(nb, out var valid);
@@ -350,7 +348,7 @@ public sealed class LinuxCollector
                 else { dirBytes.CopyTo(bytes, 0); bytes[dirBytes.Length] = (byte)'/'; nb.CopyTo(bytes, dirBytes.Length + 1); }
 
                 if (depth == 0 && rootPath == "/" && SkipTop.Contains(path)) { if (Native.Statx(bytes, out var sst) == 0) Add(path, bytes, sst, depth + 1, false, valid); continue; }
-                if (_excl.Count > 0 && _excl.Any(x => x.Rx.IsMatch(path))) continue;
+                if (_excluded(path)) continue;
                 if (_seen.Contains(path)) continue;
                 var se = Native.Statx(bytes, out var st);
                 if (se != 0) { Error(path, "statx", se); continue; }
@@ -449,7 +447,12 @@ public sealed class LinuxCollector
                 var file = dir + "/" + fname;
                 var real = E(file);
                 var realBytes = Encoding.UTF8.GetBytes(real);
-                if (Native.Statx(realBytes, out var fst) != 0) continue;
+                if (Native.Statx(realBytes, out var fst) is var se and not 0)
+                {
+                    // absent is an answer; "could not look" is not
+                    if (se is not (Native.ENOENT or 20 /* ENOTDIR */)) _d.Errors.Add(new ScanError { Path = file, Operation = "read authorized_keys", Code = se, Message = se == 13 ? "Permission denied" : $"errno {se}" });
+                    continue;
+                }
                 // the file is in a user's home: never follow a link out of it, never block on a pipe, never read a huge file
                 if (!fst.IsReg)
                 {

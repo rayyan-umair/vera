@@ -22,8 +22,8 @@ public static class LinuxEventReader
         events.AddRange(AuditLogParser.Parse(hostId, audit, u => byUid.GetValueOrDefault(u)));
 
         var authFile = new[] { "/var/log/auth.log", "/var/log/secure" }.Select(P).FirstOrDefault(File.Exists);
-        if (authFile is not null) try { events.AddRange(AuthLogParser.Parse(hostId, File.ReadLines(authFile), DateTime.UtcNow.Year)); } catch (UnauthorizedAccessException) { }
-        else if (root.Length == 0 && Run("journalctl", $"-o json --no-pager --since=@{since.ToUnixTimeSeconds()} SYSLOG_IDENTIFIER=sudo SYSLOG_IDENTIFIER=sshd SYSLOG_IDENTIFIER=su") is { } j)
+        if (authFile is not null) try { events.AddRange(AuthLogParser.Parse(hostId, File.ReadLines(authFile), DateTimeOffset.UtcNow)); } catch (UnauthorizedAccessException) { }
+        else if (root.Length == 0 && Run("journalctl", $"-o json --no-pager --since=@{since.ToUnixTimeSeconds()} SYSLOG_IDENTIFIER=sudo SYSLOG_IDENTIFIER=sshd SYSLOG_IDENTIFIER=sshd-session SYSLOG_IDENTIFIER=su") is { } j)
             events.AddRange(JournalParser.Parse(hostId, j.Split('\n')));
 
         var wtmp = P("/var/log/wtmp");
@@ -85,7 +85,7 @@ public static class WindowsEventReader
         var list = new List<TimelineEvent>();
         if (!OperatingSystem.IsWindows()) return list;
         var ms = (long)window.TotalMilliseconds;
-        var q = $"*[System[(EventID=4663 or EventID=4670 or EventID=4907 or EventID=4624) and TimeCreated[timediff(@SystemTime) <= {ms}]]]";
+        var q = $"*[System[(EventID=4663 or EventID=4670 or EventID=4907 or EventID=4624 or EventID=4625) and TimeCreated[timediff(@SystemTime) <= {ms}]]]";
         var h = EvtQuery(0, "Security", q, EvtQueryChannelPath | EvtQueryReverseDirection);
         if (h == 0) throw new InvalidOperationException($"EvtQuery failed ({Marshal.GetLastWin32Error()}): reading the Security log needs Administrators or Event Log Readers");
         try
@@ -102,7 +102,9 @@ public static class WindowsEventReader
                         if (EvtRender(0, batch[i], EvtRenderEventXml, buf.Length * 2, buf, out used, out _))
                         {
                             var xml = new string(buf, 0, Math.Max(0, used / 2 - 1));
-                            var e = WindowsEventXml.Parse(hostId, xml);
+                            TimelineEvent? e;
+                            try { e = WindowsEventXml.Parse(hostId, xml); }
+                            catch (Exception ex) when (ex is System.Xml.XmlException or FormatException or NullReferenceException or ArgumentException) { continue; }   // one odd record must not cost the whole log
                             if (e is not null && (objectPrefix is null || e.Path is null || e.Path.StartsWith(objectPrefix, StringComparison.OrdinalIgnoreCase))) list.Add(e);
                         }
                     }

@@ -151,6 +151,43 @@ public static class PathUtil
     public static bool IsStrictlyUnder(string path, string root, Platform platform) =>
         IsUnderOrEqual(path, root, platform) && !string.Equals(path, root, platform == Platform.Windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
+    /// <summary>
+    /// Scan roots as the collectors need them: trailing separators trimmed ("C:" means "C:\\"), duplicates removed, and parents
+    /// before children, so a folder is never recorded first as the mere ancestor of a deeper root.
+    /// </summary>
+    public static List<string> NormaliseRoots(IEnumerable<string> roots, Platform platform)
+    {
+        var win = platform == Platform.Windows;
+        return roots.Select(r => r.Trim()).Where(r => r.Length > 0).Select(r =>
+            {
+                if (win) r = r.Replace('/', '\\');
+                var t = win ? r.TrimEnd('\\') : r.TrimEnd('/');
+                return t.Length == 0 ? (win ? r : "/") : win && t.Length == 2 && t[1] == ':' ? t + "\\" : t;
+            })
+            .Distinct(win ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).OrderBy(r => r.Length).ThenBy(r => r, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// A test for exclusions. A plain path covers itself and everything below it; * matches within one name, ** across
+    /// folders and ? one character. Excluding C:\Lab does not exclude C:\Lab2.
+    /// </summary>
+    public static Func<string, bool> Excluder(IEnumerable<string> patterns, Platform platform)
+    {
+        var win = platform == Platform.Windows;
+        var plain = new List<string>();
+        var globs = new List<System.Text.RegularExpressions.Regex>();
+        foreach (var raw in patterns.Select(p => p.Trim()).Where(p => p.Length > 0))
+        {
+            var p = win ? raw.Replace('/', '\\') : raw;
+            if (p.IndexOfAny(new[] { '*', '?' }) < 0) { plain.Add(NormaliseRoots(new[] { p }, platform)[0]); continue; }
+            var name = win ? @"[^\\]" : "[^/]";
+            var rx = System.Text.RegularExpressions.Regex.Escape(p).Replace(@"\*\*", "\u0001").Replace(@"\*", name + "*").Replace(@"\?", name).Replace("\u0001", ".*");
+            globs.Add(new("^" + rx + "$", win ? System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant : System.Text.RegularExpressions.RegexOptions.None));
+        }
+        if (plain.Count == 0 && globs.Count == 0) return _ => false;
+        return path => plain.Any(p => IsUnderOrEqual(path, p, platform)) || globs.Any(g => g.IsMatch(path));
+    }
+
     /// <summary>Names made only of dots or spaces, or containing control characters, e.g. "...", " ", "..\u0007".</summary>
     public static bool IsOddName(string name) =>
         name.Length > 0 && name != "." && name != ".." &&
@@ -162,7 +199,10 @@ public static class PathUtil
 public static class Shell
 {
     /// <summary>POSIX single-quote escaping: abc'd → 'abc'\''d'.</summary>
-    public static string Posix(string s) => "'" + s.Replace("'", "'\\''") + "'";
+    /// <remarks>Names with control characters use $'…' with the characters written out, so pasting a command never sends raw escapes.</remarks>
+    public static string Posix(string s) => s.Any(char.IsControl)
+        ? "$'" + string.Concat(s.Select(c => c switch { '\\' => @"\\", '\'' => @"\'", '\n' => @"\n", '\t' => @"\t", '\r' => @"\r", _ => char.IsControl(c) ? $@"\u{(int)c:x4}" : c.ToString() })) + "'"
+        : "'" + s.Replace("'", "'\\''") + "'";
     /// <summary>PowerShell single-quote escaping: abc'd → 'abc''d'.</summary>
     public static string Pwsh(string s) => "'" + s.Replace("'", "''") + "'";
 }

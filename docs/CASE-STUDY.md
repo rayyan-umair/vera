@@ -55,7 +55,7 @@ Unit tests check what the author expected. VERA's main tests check against somet
 - **Kernel oracle (Linux).** Random trees of modes, owners, POSIX ACLs, masks and sticky bits are built on disk, collected by the real collector, evaluated by VERA, and compared with `access(2)` run as real accounts: **11,112 checks, 0 disagreements**. It found a rule the textbook algorithm misses: with an empty ACL mask, Linux ignores the ACL and checks the mode bits.
 - **Authz oracle (Windows).** Random security descriptors are evaluated by VERA and by Windows' own `AuthzAccessCheck`. It found that generic rights on an ACE that applies to the object grant nothing (Windows maps them only on inheritance).
 - **Two labs, exact results.** Scripts seed one problem per rule plus negative controls on a disposable VM. The tests require *exactly* the seeded findings: nothing missing, nothing extra.
-- **98 automated tests**, run on Linux and Windows in CI, plus the full end-to-end lab on real virtual machines.
+- **122 automated tests**, run on Linux and Windows in CI, plus the full end-to-end lab on real virtual machines.
 
 ## What real machines taught it
 

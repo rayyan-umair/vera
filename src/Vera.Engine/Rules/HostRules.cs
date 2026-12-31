@@ -41,6 +41,8 @@ public sealed class R11PrivilegedCount : Rule
             foreach (var g in c.Cfg.PrivilegedGroups.Windows.Select(x => c.D.Principals.FirstOrDefault(p => p.Kind == PrincipalKind.Group &&
                          (p.Id == x || p.Name.Equals(x, StringComparison.OrdinalIgnoreCase) || p.Name.EndsWith("\\" + x, StringComparison.OrdinalIgnoreCase)))?.Id ?? x).Distinct())
                 foreach (var u in c.D.EffectiveUsers(g)) who.TryAdd(u, $"member of {c.D.NameOf(g)}" + (c.D.MembersOf(g).Contains(u) ? "" : " (nested)"));
+            foreach (var g in new[] { WellKnown.Administrators })
+                foreach (var dg in c.D.UnexpandedGroupsIn(g)) who.TryAdd(dg, $"domain group in {c.D.NameOf(g)}: every member of it is an administrator (members not read)");
         }
         if (who.Count <= c.Cfg.PrivilegedThreshold && extraRoot.Count == 0) yield break;
 
@@ -149,10 +151,11 @@ public sealed class R13NotAudited : Rule
                 if (!c.D.Host.Audit.ConfigReadable) { c.CannotEvaluate.Add(new() { RuleId = Id, TargetType = TargetType.Object, TargetKey = path, Reason = "audit rules not readable (needs root)" }); continue; }
                 var w = c.D.Host.Audit.Watches.FirstOrDefault(x => PathUtil.IsUnderOrEqual(path, x.Path, Platform.Linux) && x.Perms.Contains('w') && x.Perms.Contains('a'));
                 if (w is not null) continue;
-                var key = "vera-" + PathUtil.Name(path).ToLowerInvariant();
+                var key = "vera-" + System.Text.RegularExpressions.Regex.Replace(PathUtil.Name(path).ToLowerInvariant(), "[^a-z0-9._-]+", "-");
+                key = key.Length > 31 ? key[..31] : key;   // auditctl's own limit
                 var ob = New(c, TargetType.Object, path, $"{level} folder {path} has no auditd watch rule",
                     "Add a persistent auditd watch for writes and attribute changes.",
-                    $"auditctl -w {Shell.Posix(path)} -p wa -k {key} && echo '-w {path} -p wa -k {key}' >> /etc/audit/rules.d/vera.rules");
+                    $"auditctl -w {Shell.Posix(path)} -p wa -k {key} && echo {Shell.Posix($"-w {path} -p wa -k {key}")} >> /etc/audit/rules.d/vera.rules");
                 ob.Evidence["auditd"] = c.D.Host.Audit.Enabled ? "running" : "not running";
                 ob.Evidence["watch rules"] = c.D.Host.Audit.Watches.Count.ToString();
                 yield return ob;
@@ -173,7 +176,7 @@ public sealed class R14HostAuditing : Rule
     public override IEnumerable<Observation> Evaluate(RuleContext c)
     {
         var a = c.D.Host.Audit;
-        if (!a.ConfigReadable && c.P == Platform.Linux) { c.CannotEvaluate.Add(new() { RuleId = Id, TargetType = TargetType.Host, TargetKey = c.D.Host.Name, Reason = "audit configuration not readable" }); yield break; }
+        if (!a.ConfigReadable) { c.CannotEvaluate.Add(new() { RuleId = Id, TargetType = TargetType.Host, TargetKey = c.D.Host.Name, Reason = "audit configuration not readable" }); yield break; }
         var reasons = new List<string>();
         var mb = a.LogCapacityBytes / (1024 * 1024);
         if (c.P == Platform.Windows)

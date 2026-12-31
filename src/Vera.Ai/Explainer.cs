@@ -17,6 +17,7 @@ public sealed class Redactor
     private readonly Dictionary<string, string> _back = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _n = new();
     private readonly List<(string value, string kind)> _known = new();
+    private readonly List<Func<string, bool>> _isPath = new();
 
     public Redactor Know(string value, string kind)
     {
@@ -24,14 +25,20 @@ public sealed class Redactor
         return this;
     }
 
-    public static Redactor For(ScanData d)
+    public static Redactor For(ScanData d) => new Redactor().Add(d);
+
+    /// <summary>Everything one scan can name: its host, domain, accounts, groups and paths.</summary>
+    public Redactor Add(ScanData d)
     {
-        var r = new Redactor();
+        var r = this;
+        _isPath.Add(p => d.Get(p) is not null);
         r.Know(d.Host.Name, "HOST");
         if (d.Host.Domain is { } dom) r.Know(dom, "DOMAIN");
         foreach (var p in d.Principals.Where(p => p.Kind != PrincipalKind.WellKnown && !(p.Uid is < 1000 and not 0)))
         {
-            r.Know(p.Name, p.Kind == PrincipalKind.Group ? "GROUP" : "USER");
+            var kind = p.Kind == PrincipalKind.Group ? "GROUP" : "USER";
+            r.Know(p.Name, kind);
+            if (p.Name.LastIndexOf('\\') is >= 0 and var cut) r.Know(p.Name[(cut + 1)..], kind);   // "John" as well as "SERVER\John"
             r.Know(p.Id, "ID");
         }
         return r;
@@ -53,7 +60,7 @@ public sealed class Redactor
 
     public string Redact(string text)
     {
-        var s = Paths.Replace(text, m => Token(m.Value, "PATH"));
+        var s = RedactPaths(text);
         s = Sids.Replace(s, m => Token(m.Value, "SID"));
         s = Fingerprints.Replace(s, m => Token(m.Value, "KEY"));
         s = Ips.Replace(s, m => Token(m.Value, "IP"));
@@ -61,6 +68,35 @@ public sealed class Redactor
             s = Regex.Replace(s, $@"(?<![\w\[]){Regex.Escape(value)}(?![\w\]])", _ => Token(value, kind));
         return s;
     }
+
+    /// <summary>
+    /// A path may contain spaces, commas or brackets, and text alone does not show where it ends. The longest stretch that
+    /// is a real path in the scan is taken; without one, everything up to the first separator.
+    /// </summary>
+    private string RedactPaths(string text)
+    {
+        var sb = new StringBuilder();
+        var at = 0;
+        while (at < text.Length && Paths.Match(text, at) is { Success: true } m)
+        {
+            var end = m.Index + m.Length;
+            var line = text.IndexOf('\n', m.Index) is >= 0 and var nl ? nl : text.Length;
+            for (var e = Math.Min(line, m.Index + 4096); e > end; e--)
+                if ((e == text.Length || !char.IsLetterOrDigit(text[e])) && _isPath.Any(f => f(text[m.Index..e]))) { end = e; break; }
+            sb.Append(text, at, m.Index - at).Append(Token(text[m.Index..end], "PATH"));
+            at = end;
+        }
+        return sb.Append(text, at, text.Length - at).ToString();
+    }
+
+    /// <summary>Redacts every name and value of the evidence itself, before it is written as JSON and backslashes are doubled.</summary>
+    public JsonNode? Redact(JsonNode? node) => node switch
+    {
+        JsonObject o => new JsonObject(o.Select(kv => KeyValuePair.Create(Redact(kv.Key), Redact(kv.Value))).DistinctBy(kv => kv.Key)),
+        JsonArray a => new JsonArray(a.Select(Redact).ToArray()),
+        JsonValue v when v.TryGetValue<string>(out var s) => JsonValue.Create(Redact(s)),
+        _ => node?.DeepClone()
+    };
 
     public string Restore(string text) => Regex.Replace(text, @"\[[A-Z]+_\d+\]", m => _back.GetValueOrDefault(m.Value, m.Value));
 }
@@ -117,7 +153,7 @@ public sealed class Explainer(AiOptions options, HttpClient? http = null)
     public async Task<string> ExplainAsync(string task, object evidence, Redactor redactor, CancellationToken ct = default)
     {
         if (!options.Enabled) throw new InvalidOperationException("The AI layer is off. Turn it on in setup (vera setup); VERA works fully without it.");
-        var payload = redactor.Redact(JsonSerializer.Serialize(evidence, Json.Pretty));
+        var payload = redactor.Redact(JsonSerializer.SerializeToNode(evidence, Json.Pretty))?.ToJsonString(Json.Pretty);
         var prompt = $"{task}\n\nEvidence (JSON):\n{payload}";
         var text = await CompleteAsync(System, prompt, options.MaxTokens, ct);
         return redactor.Restore(text.Trim()) + "\n\n— " + Label;

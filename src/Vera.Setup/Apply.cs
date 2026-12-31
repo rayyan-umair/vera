@@ -53,6 +53,7 @@ public sealed class SetupApplier(VeraSettings s, IReadOnlyDictionary<string, str
         Do("folders", "Create folders", () =>
         {
             foreach (var d in Folders()) Directory.CreateDirectory(d);
+            if (Machine && OperatingSystem.IsWindows()) SecretStore.RestrictFolder(SetupPaths.MachineDir);
             return ($"{Folders().Count} folder(s) ready", null);
         });
 
@@ -79,8 +80,7 @@ public sealed class SetupApplier(VeraSettings s, IReadOnlyDictionary<string, str
                 if (File.Exists(key)) return ("Existing key kept", null);
                 Directory.CreateDirectory(Path.GetDirectoryName(key)!);
                 using var k = ScanBundle.NewKey();
-                File.WriteAllText(key, k.ExportPkcs8PrivateKeyPem());
-                SecretStore.Restrict(key, Machine);
+                SecretStore.WriteRestricted(key, k.ExportPkcs8PrivateKeyPem(), Machine);
                 File.WriteAllText(Path.ChangeExtension(key, ".pub.pem"), k.ExportSubjectPublicKeyInfoPem());
                 return ($"Created. Give {Path.GetFileName(Path.ChangeExtension(key, ".pub.pem"))} to whoever verifies your evidence.", null);
             });

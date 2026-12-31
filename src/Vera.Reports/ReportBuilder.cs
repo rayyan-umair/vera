@@ -45,7 +45,7 @@ public static class ReportBuilder
 
     private static List<Row> Rows(ReportInput r) =>
         r.Register.Findings.Select(f => new Row(f, r.Register.Latest(f.Id), r.Scans.FirstOrDefault(s => s.Host.Id == f.HostId)))
-                           .OrderByDescending(x => x.I?.Score ?? 0).ThenBy(x => x.F.Id).ToList();
+                           .OrderByDescending(x => x.I?.Score ?? 0).ThenBy(x => FindingRegister.IdNumber(x.F.Id)).ToList();
 
     private static bool IsOpen(Finding f) => FindingRegister.IsOpen(f);
 
@@ -150,8 +150,9 @@ public static class ReportBuilder
         foreach (var (c, (total, open, _)) in map)
         {
             var rules = RuleEngine.All.Where(x => Controls(x.Controls).Contains(c)).Select(x => x.Id);
-            var pct = total == 0 ? 100 : (int)Math.Round(100.0 * (total - open) / total);
-            sb.Append($"<tr><td>{H(c)}</td><td class='mono'>{string.Join(" ", rules)}</td><td>{total}</td><td>{open}</td><td><div class='bar'><i style='width:{pct}%'></i></div><span class='note'>{pct}%</span></td></tr>");
+            var pct = total == 0 ? 0 : (int)Math.Floor(100.0 * (total - open) / total);   // rounded down: 100% means all of them
+            var bar = total == 0 ? "<span class='note'>No findings raised</span>" : $"<div class='bar'><i style='width:{pct}%'></i></div><span class='note'>{pct}%</span>";
+            sb.Append($"<tr><td>{H(c)}</td><td class='mono'>{string.Join(" ", rules)}</td><td>{total}</td><td>{open}</td><td>{bar}</td></tr>");
         }
         sb.Append("</table>");
         return Page("Control coverage", "Control coverage", sb.ToString(), r);
@@ -198,7 +199,10 @@ public static class ReportBuilder
 
     // ───── data exports ─────
     private static string Csv(IEnumerable<string[]> rows) =>
-        string.Join("\r\n", rows.Select(r => string.Join(",", r.Select(c => c.Contains(',') || c.Contains('"') || c.Contains('\n') ? "\"" + c.Replace("\"", "\"\"") + "\"" : c)))) + "\r\n";
+        string.Join("\r\n", rows.Select(r => string.Join(",", r.Select(Safe).Select(c => c.Contains(',') || c.Contains('"') || c.Contains('\n') ? "\"" + c.Replace("\"", "\"\"") + "\"" : c)))) + "\r\n";
+
+    /// <summary>File and account names come from the scanned system: one that starts like a formula must not run in a spreadsheet.</summary>
+    private static string Safe(string c) => c.Length > 1 && c[0] is '=' or '+' or '-' or '@' or '\t' or '\r' && !double.TryParse(c, out _) ? "'" + c : c;
 
     public static string FindingsCsv(ReportInput r) => Csv(
         new[] { new[] { "id", "host", "rule", "rule_name", "title", "target", "status", "rating", "score", "impact", "likelihood", "classification", "affected", "owner", "due", "controls", "created" } }
@@ -245,6 +249,8 @@ public static class ReportBuilder
         W("data/findings.json", FindingsJson(r));
         W("data/finding-events.csv", EventsCsv(r));
         W("data/scan-errors.csv", ErrorsCsv(r));
+        // a signature left from an earlier pack in this folder would not match the new contents
+        foreach (var old in new[] { "SHA256SUMS", "SHA256SUMS.sig", "signer.pub.pem" }) File.Delete(Path.Combine(dir, old));
         foreach (var b in bundlePaths.Where(File.Exists)) File.Copy(b, Path.Combine(dir, "bundles", Path.GetFileName(b)), true);
         W("manifest.json", Json.Write(new
         {
@@ -275,16 +281,24 @@ public static class ReportBuilder
         var sumsPath = Path.Combine(dir, "SHA256SUMS");
         if (!File.Exists(sumsPath)) return (false, new() { "SHA256SUMS missing" });
         var sums = File.ReadAllText(sumsPath);
+        var listed = new HashSet<string>(StringComparer.Ordinal) { "SHA256SUMS", "SHA256SUMS.sig", "signer.pub.pem" };
         foreach (var line in sums.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var p = line.Split("  ", 2);
+            if (p.Length != 2 || Path.IsPathRooted(p[1]) || p[1].Split('/').Contains("..")) { problems.Add("SHA256SUMS has a malformed line"); continue; }
+            listed.Add(p[1]);
             var f = Path.Combine(dir, p[1]);
             if (!File.Exists(f)) { problems.Add($"{p[1]} missing"); continue; }
             using var fs = File.OpenRead(f);
             if (Hashing.Sha256Hex(fs) != p[0]) problems.Add($"{p[1]} changed");
         }
+        foreach (var extra in Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Select(x => Path.GetRelativePath(dir, x).Replace('\\', '/'))
+                     .Where(x => !listed.Contains(x) && Path.GetFileName(x) is not (".DS_Store" or "Thumbs.db" or "desktop.ini")).Order(StringComparer.Ordinal))
+            problems.Add($"{extra} is not part of the sealed pack");
         var sig = Path.Combine(dir, "SHA256SUMS.sig");
-        if (File.Exists(sig))
+        if (!File.Exists(sig)) { if (trustedKeyPem is not null) problems.Add("not signed, so the given key proves nothing about it"); }
+        else if (trustedKeyPem is null && !File.Exists(Path.Combine(dir, "signer.pub.pem"))) problems.Add("signature present but no public key");
+        else
         {
             using var ec = ECDsa.Create();
             ec.ImportFromPem(trustedKeyPem ?? File.ReadAllText(Path.Combine(dir, "signer.pub.pem")));

@@ -67,14 +67,37 @@ public sealed class Command(Action<object?> run, Func<object?, bool>? can = null
 public sealed class Workspace
 {
     public VeraStore Store { get; }
-    public RulesConfig Config { get; } = Vera.Setup.VeraSettings.TryFind(null)?.Policy.ApplyTo(RulesConfig.Load(Path.Combine(AppContext.BaseDirectory, "config", "rules.json")))
-                                         ?? RulesConfig.Load(Path.Combine(AppContext.BaseDirectory, "config", "rules.json"));
+    /// <summary>What setup saved, or null. Read once: the app asks for a restart after setup changes it.</summary>
+    public Vera.Setup.VeraSettings? Settings { get; } = Vera.Setup.VeraSettings.TryFind(null);
+    public RulesConfig Config { get; }
     public Baseline Baseline { get; } = Baseline.Load(Path.Combine(AppContext.BaseDirectory, "config", "baseline.linux.json"), Path.Combine(AppContext.BaseDirectory, "config", "baseline.windows.json"));
-    public Workspace(string db) => Store = new VeraStore(db);
+    public Workspace(string db)
+    {
+        Store = new VeraStore(db);
+        var rules = RulesConfig.Load(Path.Combine(AppContext.BaseDirectory, "config", "rules.json"));
+        Config = Settings?.Policy.ApplyTo(rules) ?? rules;
+    }
     public string? HostId { get; set; }
     private ScanData? _scan;
     public ScanData? Scan => HostId is null ? null : _scan ??= Store.LatestScan(HostId) is { } id ? Store.LoadScan(id) : null;
-    public void Invalidate() => _scan = null;
+    private (string forScan, ScanData? data) _previous = ("", null);
+    /// <summary>The scan before the current one, kept in memory: loading it again for every key typed in a filter is slow.</summary>
+    public ScanData? Previous
+    {
+        get
+        {
+            if (Scan is not { } s) return null;
+            if (_previous.forScan != s.Scan.Id) _previous = (s.Scan.Id, Store.PreviousScan(s.Scan.Id) is { } id ? Store.LoadScan(id) : null);
+            return _previous.data;
+        }
+    }
+    public void Invalidate() { _scan = null; _previous = ("", null); }
+    /// <summary>Runs long work off the window's thread, then hands the outcome back to it.</summary>
+    public static void Background<T>(Func<T> work, Action<T> done, Action<Exception> failed) => Task.Run(() =>
+    {
+        try { var r = work(); Avalonia.Threading.Dispatcher.UIThread.Post(() => AppErrors.Guard("Showing the result", () => done(r))); }
+        catch (Exception ex) { AppErrors.Log(ex, "background work"); Avalonia.Threading.Dispatcher.UIThread.Post(() => failed(ex)); }
+    });
     public ClassificationResolver Cls => new(Store.Classifications(HostId), HostId ?? "", Scan?.Platform ?? Platform.Linux);
 }
 
@@ -103,7 +126,8 @@ public sealed class ShellViewModel : Vm
     public event Action<bool>? ThemeChanged;
     public ICommand ToggleTheme => new Command(_ => Dark = !Dark);
     /// <summary>True until a settings file exists. The setup wizard runs in the browser, served by this process on the loopback address.</summary>
-    public bool NeedsSetup => !SettingsOff && Vera.Setup.SetupPaths.Locate() is null;
+    public bool NeedsSetup => !SettingsOff && !Vera.Setup.SetupPaths.MachineSetupLocked() && Locate() is null;
+    private static string? Locate() { try { return Vera.Setup.SetupPaths.Locate(); } catch (FileNotFoundException) { return null; } }
     /// <summary>VERA_SETTINGS=none in the environment this app was started from (the lab scripts once left it set).</summary>
     public static bool SettingsOff => string.Equals(Environment.GetEnvironmentVariable("VERA_SETTINGS"), "none", StringComparison.OrdinalIgnoreCase);
     private Vera.Setup.WizardServer? _wizard;
@@ -130,6 +154,8 @@ public sealed class ShellViewModel : Vm
     {
         AppErrors.Reported += m => SetupMessage = m;
         if (SettingsOff) _setupMessage = "Settings are switched off in this window (VERA_SETTINGS=none). Start VERA from the Start menu or a new PowerShell window to use the settings from setup.";
+        else if (Vera.Setup.SetupPaths.MachineSetupLocked())
+            _setupMessage = $"VERA is set up for this whole computer, and that database is for administrators only. Start VERA {(OperatingSystem.IsWindows() ? "with Run as administrator" : "with sudo")} to open it; this window uses your own.";
         W = new Workspace(db);
         foreach (var h in W.Store.Hosts()) Hosts.Add(h);
         Asker = new AskVm(W, s => Current = s);
@@ -201,6 +227,9 @@ public sealed class HostsVm : SectionVm
     public ObservableCollection<ScanSummary> Scans { get; } = new();
     private string _bundle = "";
     public string BundlePath { get => _bundle; set => Set(ref _bundle, value); }
+    private bool _busy;
+    public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) Raise(nameof(Ready)); } }
+    public bool Ready => !Busy;
     private string _message = "";
     public string Message { get => _message; set => Set(ref _message, value); }
     public ICommand Import { get; }
@@ -209,37 +238,50 @@ public sealed class HostsVm : SectionVm
     public HostsVm(Workspace w, ShellViewModel shell) : base(w)
     {
         _shell = shell;
-        Import = new Command(_ => Run(() =>
+        Import = new Command(_ => Start("Importing…", () =>
         {
-            var d = Vera.Bundle.ScanBundle.Read(BundlePath);
-            W.Store.SaveScan(d);
-            Analyze(d);
-            return $"Imported {d.Host.Name} ({d.Objects.Count:N0} objects) and analysed.";
-        }));
-        ScanHere = new Command(_ => Run(() =>
-        {
-            ScanData d = OperatingSystem.IsWindows()
-                ? new Vera.Collect.Windows.WindowsCollector(new() { Roots = new() { @"C:\" } }).Collect()
-                : new Vera.Collect.Linux.LinuxCollector(new()).Collect();
-            W.Store.SaveScan(d);
-            Analyze(d);
-            return $"Scanned {d.Host.Name}: {d.Objects.Count:N0} objects in {(d.Scan.Finished - d.Scan.Started).TotalSeconds:N0}s.";
-        }));
+            var file = BundlePath.Trim().Trim('"');   // Windows' "Copy as path" adds quotes
+            if (file.Length == 0) throw new InvalidOperationException("Enter the path of a .vbundle file first.");
+            if (!File.Exists(file)) throw new FileNotFoundException($"No file at {file}");
+            var v = Vera.Bundle.ScanBundle.Verify(file);
+            if (!v.Ok) throw new InvalidDataException("The bundle failed verification and was not imported: " + string.Join("; ", v.Problems));
+            return Vera.Bundle.ScanBundle.Read(file);
+        }, "Imported"));
+        ScanHere = new Command(_ => Start("Scanning this computer. This can take several minutes; the other pages keep working…", CollectHere, "Scanned"));
     }
 
-    private void Analyze(ScanData d)
+    /// <summary>The folders, exclusions and depth chosen in setup, as the command line and the schedule use them.</summary>
+    private ScanData CollectHere()
     {
-        var reg = W.Store.LoadRegister();
-        Analyzer.Analyze(d, reg, W.Store.Classifications(d.Host.Id), W.Config, W.Baseline, W.Store.Reviews(d.Host.Id));
-        W.Store.SaveRegister(reg);
-        W.Invalidate();
-        _shell.RefreshHosts();
+        var c = W.Settings?.Scope;
+        var roots = c?.Roots ?? new();
+        if (OperatingSystem.IsWindows())
+            return new Vera.Collect.Windows.WindowsCollector(new() { Roots = roots.Count > 0 ? roots : new() { @"C:\" }, Exclude = c?.Exclude ?? new(), Depth = c?.Depth, CollectTimeline = c?.Timeline ?? true }).Collect();
+        var include = c?.Include is { Count: > 0 } i ? i : roots.Count > 0 ? new() : new List<string> { "/dev/shm" };
+        return new Vera.Collect.Linux.LinuxCollector(new() { Roots = roots.Count > 0 ? roots : new() { "/" }, Include = include, Exclude = c?.Exclude ?? new(), Depth = c?.Depth, CollectTimeline = c?.Timeline ?? true }).Collect();
     }
 
-    private void Run(Func<string> f)
+    private void Start(string busy, Func<ScanData> get, string verb)
     {
-        try { Message = f(); Reload(); }
-        catch (Exception ex) { Message = ex.Message; }
+        if (Busy) return;
+        Busy = true;
+        Message = busy;
+        Workspace.Background(() => Store(get(), verb), m => { Message = m; Busy = false; W.Invalidate(); _shell.RefreshHosts(); Reload(); }, ex => { Message = ex.Message; Busy = false; });
+    }
+
+    /// <summary>Saves and analyses through a connection of its own, so the window's connection stays free for the other pages.</summary>
+    private string Store(ScanData d, string verb)
+    {
+        using var s = new VeraStore(W.Store.Path);
+        s.SaveScan(d);
+        if (W.Settings is { Classification.Count: > 0 } st) Vera.Setup.ClassificationSync.Apply(st, s, d.Host);
+        var what = $"{verb} {d.Host.Name}: {d.Objects.Count(o => !o.IsAncestor):N0} objects.";
+        if (s.NewerAnalysed(d.Scan) is { } newer) return $"{what} It is older than {newer}, which the findings already reflect, so it is kept for history and changes no finding.";
+        var reg = s.LoadRegister();
+        var r = Analyzer.Analyze(d, reg, s.Classifications(d.Host.Id), W.Config, W.Baseline, s.Reviews(d.Host.Id)).Applied;
+        s.SaveRegister(reg);
+        s.MarkAnalysed(d.Scan);
+        return $"{what} {r.New.Count} new finding(s), {r.Verified.Count} verified, {r.VerificationFailed.Count} failed verification, {r.Reopened.Count} reopened.{(d.Scan.Elevated ? "" : " VERA was not elevated, so some data could not be read.")}";
     }
 
     public override void Reload()
@@ -256,6 +298,7 @@ public sealed class TreeNode : Vm
     public required string Name { get; init; }
     public required bool IsDir { get; init; }
     public bool Hidden { get; init; }
+    public double Opacity => Hidden ? 0.55 : 1;   // dimmed, never invisible: hidden items are what an auditor came for
     public ObservableCollection<TreeNode> Children { get; } = new();
 }
 
@@ -335,7 +378,7 @@ public sealed class DiscoveryVm(Workspace w) : SectionVm(w)
         if (Query is null || W.Scan is not { } s) return;
         var r = new DiscoveryEngine(s, W.Cls, W.Config).Run(Query);
         foreach (var row in r.Rows) Rows.Add(row);
-        Summary = $"{r.Rows.Count:N0} result(s) from {r.Scanned:N0} objects in {r.Milliseconds:N0} ms · equivalent: {Query.Command}";
+        Summary = $"{(r.Truncated ? "The first " : "")}{r.Rows.Count:N0} result(s) from {r.Scanned:N0} objects in {r.Milliseconds:N0} ms · equivalent: {Query.Command}";
     }
 }
 
@@ -377,7 +420,8 @@ public sealed class AccessVm(Workspace w) : SectionVm(w)
     private void Evaluate()
     {
         Rights.Clear(); Who.Clear(); Notes.Clear();
-        if (W.Scan is not { } s || string.IsNullOrWhiteSpace(Path) || s.Get(Path) is null) return;
+        if (W.Scan is not { } s || string.IsNullOrWhiteSpace(Path)) return;
+        if (s.Get(Path) is null) { Notes.Add("No such file or folder in this scan yet. Type the full path."); return; }
         var svc = new AccessService(s);
         if (Account is not null)
         {
@@ -412,16 +456,25 @@ public sealed class FindingRow
     public required string Rating { get; init; }
     public int Score { get; init; }
     public required string Status { get; init; }
-    public bool IsVerified => Status is "Verified" or "Closed";
+    /// <summary>Proved by a re-scan. A finding closed because it no longer applies was not.</summary>
+    public bool IsVerified { get; init; }
     public bool IsCritical => Rating.StartsWith("Critical");
     public bool IsHigh => Rating.StartsWith("High");
     public bool IsMedium => Rating.StartsWith("Medium");
     public bool IsLow => Rating.StartsWith("Low");
     public string Owner { get; init; } = "—";
     public string Due { get; init; } = "";
-    public static FindingRow From(Finding f, FindingInstance? i) => new()
+    public static string Words(FindingStatus s) => s switch
     {
-        Id = f.Id, Rule = f.RuleId, Title = f.Title, Rating = i?.Rating.ToString() ?? "", Score = i?.Score ?? 0, Status = f.Status.ToString(),
+        FindingStatus.RemediationPlanned => "Remediation planned",
+        FindingStatus.VerificationFailed => "Verification failed",
+        FindingStatus.RiskAccepted => "Risk accepted",
+        _ => s.ToString()
+    };
+    public static FindingRow From(Finding f, FindingInstance? i, bool verified = false) => new()
+    {
+        IsVerified = verified,
+        Id = f.Id, Rule = f.RuleId, Title = f.Title, Rating = i?.Rating.ToString() ?? "", Score = i?.Score ?? 0, Status = Words(f.Status),
         Owner = f.Owner ?? "—", Due = f.DueDate?.ToString("yyyy-MM-dd") ?? ""
     };
 }
@@ -444,9 +497,11 @@ public sealed class FindingsVm(Workspace w) : SectionVm(w)
     private string _error = "";
     public string Error { get => _error; set => Set(ref _error, value); }
 
-    public ICommand Plan => new Command(_ => Act(r => r.Plan(Selected!.Id, OwnerInput, DateOnly.Parse(DueInput), Environment.UserName, DateTimeOffset.UtcNow)));
+    public ICommand Plan => new Command(_ => Act(r => r.Plan(Selected!.Id, OwnerInput, DueDate(), Environment.UserName, DateTimeOffset.UtcNow)));
     public ICommand Remediated => new Command(_ => Act(r => r.MarkRemediated(Selected!.Id, Environment.UserName, DateTimeOffset.UtcNow)));
     public ICommand Close => new Command(_ => Act(r => r.Close(Selected!.Id, Environment.UserName, DateTimeOffset.UtcNow)));
+
+    private DateOnly DueDate() => DateOnly.TryParseExact(DueInput.Trim(), "yyyy-MM-dd", out var d) ? d : throw new LifecycleException("Enter the due date as year-month-day, such as 2027-01-31.");
 
     private void Act(Action<FindingRegister> a)
     {
@@ -468,7 +523,8 @@ public sealed class FindingsVm(Workspace w) : SectionVm(w)
     {
         Rows.Clear();
         var reg = W.Store.LoadRegister();
-        foreach (var (f, i) in reg.Findings.Select(f => (f, reg.Latest(f.Id))).OrderByDescending(x => x.Item2?.Score ?? 0))
+        // the host chosen in the rail, like every other page
+        foreach (var (f, i) in reg.Findings.Where(f => W.HostId is null || f.HostId == W.HostId).Select(f => (f, reg.Latest(f.Id))).OrderByDescending(x => x.Item2?.Score ?? 0))
         {
             var keep = Filter switch
             {
@@ -478,13 +534,13 @@ public sealed class FindingsVm(Workspace w) : SectionVm(w)
                 "Risk accepted" => f.Status == FindingStatus.RiskAccepted,
                 _ => true
             };
-            if (keep) Rows.Add(FindingRow.From(f, i));
+            if (keep) Rows.Add(FindingRow.From(f, i, reg.WasVerified(f)));
         }
     }
 
     private void Detail()
     {
-        History.Clear(); Evidence.Clear();
+        History.Clear(); Evidence.Clear(); Recommendation = ""; Remediation = ""; Error = "";
         if (Selected is null) return;
         var reg = W.Store.LoadRegister();
         var i = reg.Latest(Selected.Id);
@@ -495,7 +551,7 @@ public sealed class FindingsVm(Workspace w) : SectionVm(w)
             Remediation = i.Remediation ?? "";
         }
         foreach (var e in reg.Events.Where(e => e.FindingId == Selected.Id))
-            History.Add($"{e.Time:yyyy-MM-dd HH:mm}  {e.Actor}  {(e.From is null ? "" : e.From + " → ")}{e.To}  {e.Note}");
+            History.Add($"{e.Time:yyyy-MM-dd HH:mm}  {e.Actor}  {(e.From is { } from ? FindingRow.Words(from) + " → " : "")}{FindingRow.Words(e.To)}  {e.Note}");
     }
 }
 
@@ -513,13 +569,13 @@ public sealed class TimelineVm(Workspace w) : SectionVm(w)
         Events.Clear(); Readiness.Clear();
         if (W.Scan is not { } s) return;
         var list = new List<TimelineEvent>(s.Events);
-        if (W.Store.PreviousScan(s.Scan.Id) is { } prev)
+        if (W.Previous is { } b)
         {
-            var b = W.Store.LoadScan(prev);
             list.AddRange(SnapshotDiff.ToTimeline(b, s, SnapshotDiff.Compare(b, s)));
         }
-        if (PathFilter.Length > 0 && s.Get(PathFilter) is { } o) list.AddRange(SnapshotDiff.Timestamps(s, o));
-        foreach (var e in list.Where(e => PathFilter.Length == 0 || (e.Path ?? "").StartsWith(PathFilter)).OrderByDescending(e => e.Time).Take(2000)) Events.Add(e);
+        var filter = PathFilter.Trim();
+        if (filter.Length > 0 && s.Get(filter) is { } o) list.AddRange(SnapshotDiff.Timestamps(s, o));
+        foreach (var e in list.Where(e => filter.Length == 0 || (e.Path is { } p && (PathUtil.IsUnderOrEqual(p, filter, s.Platform) || p.Contains(filter, StringComparison.OrdinalIgnoreCase)))).OrderByDescending(e => e.Time).Take(2000)) Events.Add(e);
         var a = s.Host.Audit;
         Readiness.Add($"{(a.Enabled ? "✓" : "✗")}  {(s.Platform == Platform.Linux ? "auditd running" : "File System auditing records Success")}");
         Readiness.Add($"{(a.LogCapacityBytes >= 192L << 20 ? "✓" : "✗")}  log capacity {a.LogCapacityBytes >> 20} MB (192 MB minimum)");
@@ -535,17 +591,35 @@ public sealed class ReportsVm(Workspace w) : SectionVm(w)
     public string OutputFolder { get => _out; set => Set(ref _out, value); }
     private string _message = "";
     public string Message { get => _message; set => Set(ref _message, value); }
+    private bool _busy;
+    public bool Ready => !_busy;
+    private void Busy(bool on) { _busy = on; Raise(nameof(Ready)); }
     public ICommand Build => new Command(_ =>
     {
-        try
-        {
-            var scans = W.Store.Hosts().Select(h => W.Store.LatestScan(h.Id)).Where(x => x is not null).Select(x => W.Store.LoadScan(x!)).ToList();
-            var dir = Path.Combine(OutputFolder, $"evidence-{DateTime.UtcNow:yyyyMMdd-HHmm}");
-            var files = ReportBuilder.EvidencePack(new ReportInput { Register = W.Store.LoadRegister(), Scans = scans, Tags = W.Store.Classifications(), Reviews = W.Store.Reviews() }, dir, Array.Empty<string>());
-            Message = $"Evidence pack written: {dir} ({files.Count} files, sealed with SHA256SUMS).";
-        }
-        catch (Exception ex) { Message = ex.Message; }
+        if (_busy) return;
+        Busy(true);
+        Message = "Building the evidence pack…";
+        var folder = OutputFolder.Trim();
+        Workspace.Background(() => Write(folder), m => { Message = m; Busy(false); }, ex => { Message = ex.Message; Busy(false); });
     });
+
+    /// <summary>The same pack as vera report: organisation, signature, changes and the scans' bundles, as chosen in setup.</summary>
+    private string Write(string folder)
+    {
+        using var s = new VeraStore(W.Store.Path);
+        var scans = s.Hosts().Select(h => s.LatestScan(h.Id)).Where(x => x is not null).Select(x => s.LoadScan(x!)).ToList();
+        if (scans.Count == 0) throw new InvalidOperationException("Nothing to report yet: run or import a scan first.");
+        var keep = scans.Select(d => d.Scan.Id).ToHashSet();
+        var changes = new Dictionary<string, List<DiffItem>>();
+        foreach (var d in scans) if (s.PreviousScan(d.Scan.Id) is { } p) { keep.Add(p); changes[d.Host.Name] = SnapshotDiff.Compare(s.LoadScan(p), d); }
+        var bundles = W.Settings?.Storage.Bundles is { Length: > 0 } bd && Directory.Exists(bd) ? Directory.GetFiles(bd, "*.vbundle").Where(f => Is(f, keep)).ToArray() : Array.Empty<string>();
+        using var signer = W.Settings?.Reports is { Sign: true, SigningKey.Length: > 0 } rs && File.Exists(rs.SigningKey) ? System.Security.Cryptography.ECDsa.Create() : null;
+        signer?.ImportFromPem(File.ReadAllText(W.Settings!.Reports.SigningKey));
+        var dir = Path.Combine(folder, $"evidence-{DateTime.UtcNow:yyyyMMdd-HHmmss}");
+        var files = ReportBuilder.EvidencePack(new ReportInput { Register = s.LoadRegister(), Scans = scans, Tags = s.Classifications(), Reviews = s.Reviews(), Changes = changes, Organisation = W.Settings?.OrganisationForReports ?? "" }, dir, bundles, signer);
+        return $"Evidence pack written: {dir} ({files.Count} files, {(signer is null ? "sealed with checksums, not signed" : "signed")}).";
+    }
+    private static bool Is(string bundle, HashSet<string> scanIds) { try { return scanIds.Contains(Vera.Bundle.ScanBundle.Manifest(bundle).ScanId); } catch (Exception) { return false; } }
     public override void Reload() { }
 }
 
@@ -655,11 +729,10 @@ public sealed class AskVm : SectionVm
     {
         if (W.Scan is not { } d) return null;
         if (_ctx is not null && _ctxHost == d.Scan.Id) return _ctx;
-        var prev = W.Store.PreviousScan(d.Scan.Id);
         var lib = Path.Combine(AppContext.BaseDirectory, "config", "discovery-queries.json");
         _ctx = new AskContext
         {
-            D = d, Previous = prev is null ? null : W.Store.LoadScan(prev), Register = W.Store.LoadRegister(), Cls = W.Cls, Cfg = W.Config,
+            D = d, Previous = W.Previous, Register = W.Store.LoadRegister(), Cls = W.Cls, Cfg = W.Config,
             Queries = File.Exists(lib) ? DiscoveryEngine.LoadLibrary(lib) : new()
         };
         _ctxHost = d.Scan.Id;
@@ -669,6 +742,7 @@ public sealed class AskVm : SectionVm
     public void Ask(string q)
     {
         if (string.IsNullOrWhiteSpace(q) || Ctx() is not { } c) return;
+        c.Register = W.Store.LoadRegister();   // a plan or closure made on another page since the last question counts
         var a = new AnswerVm(Vera.Engine.Ask.Run(c, q.Trim()), c.Register);
         Thread.Add(a);
         Question = "";

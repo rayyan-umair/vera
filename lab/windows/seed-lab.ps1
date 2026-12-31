@@ -118,6 +118,8 @@ icacls C:\Lab\Locked /setowner SYSTEM /T | Out-Null                           # 
 # only backup mode (SeBackupPrivilege, elevated scan) can read it → R10 for its inheritance break; without it, a scan error
 
 New-Item C:\Tools\bin -ItemType Directory -Force | Out-Null
+# like C:\Lab: without this, C:\Tools inherits "Users may create files" from C:\ and is a finding of its own
+icacls C:\Tools /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' 'Users:(OI)(CI)RX' | Out-Null
 Grant C:\Tools\bin 'BUILTIN\Users' 'Modify'                                   # → R01, R03
 $mp = [Environment]::GetEnvironmentVariable('Path', 'Machine')
 if ($mp -notmatch [regex]::Escape('C:\Tools\bin')) { [Environment]::SetEnvironmentVariable('Path', "$mp;C:\Tools\bin", 'Machine') }

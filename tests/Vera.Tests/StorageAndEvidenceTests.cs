@@ -144,6 +144,20 @@ public static class AiTests
     }
 
     [Test]
+    public static void Paths_with_spaces_and_bare_account_names_do_not_leave_the_machine()
+    {
+        var d = WindowsLab.Build();
+        d.Objects.Add(new FsObject { Path = @"C:\Lab\HR\Exit interviews, 2026 (draft).docx", ParentPath = @"C:\Lab\HR", SetHash = d.Objects[0].SetHash });
+        d.Reindex();
+        var r = Redactor.For(d);
+        var evidence = new { Title = @"Sarah is granted access to C:\Lab\HR\Exit interviews, 2026 (draft).docx as an individual", Evidence = new Dictionary<string, string> { [@"WIN-LAB-01\John"] = "member" } };
+        var sent = r.Redact(System.Text.Json.JsonSerializer.SerializeToNode(evidence, Json.Pretty))!.ToJsonString(Json.Pretty);
+        foreach (var secret in new[] { "Sarah", "John", "interviews", "draft", "HR", "WIN-LAB" }) Assert.False(sent.Contains(secret), $"“{secret}” left the machine: {sent}");
+        Assert.Contains("as an individual", sent);
+        Assert.Equal(evidence.Title, r.Restore(System.Text.Json.Nodes.JsonNode.Parse(sent)!["title"]!.GetValue<string>()));
+    }
+
+    [Test]
     public static void Off_by_default()
     {
         var e = new Explainer(new AiOptions());

@@ -56,12 +56,14 @@ public static class SetupCommands
         foreach (var i in issues) (i.Error ? (Action<string>)Ui.Error : Ui.Warn)($"{i.Step}: {i.Message}");
         if (issues.Any(i => i.Error)) return 2;
         // secrets given as VERA_SECRET_* stay in the environment; only --secret values are stored
+        var failed = false;
         foreach (var r in new SetupApplier(s, secrets, SetupPaths.Scope).Run())
         {
+            failed |= !r.Ok;
             (r.Ok ? (Action<string>)Ui.Done : Ui.Error)($"{r.Title}: {r.Message}");
             if (r.Command is not null) Console.WriteLine("  " + r.Command);
         }
-        return 0;
+        return failed ? 1 : 0;
     }
 
     private static int Show(Args a)
@@ -132,7 +134,8 @@ public static class SetupCommands
             var open = reg.Findings.Where(FindingRegister.IsOpen).Select(f => (f, i: reg.Latest(f.Id)))
                 .OrderByDescending(x => x.i?.Score ?? 0).Take(25).Select(x => new { x.f.Id, x.f.Title, Rating = x.i?.Rating.ToString(), x.i?.Score, Status = x.f.Status.ToString() }).ToList();
             var red = new Redactor();
-            foreach (var h in store.Hosts()) red.Know(h.Name, "HOST");
+            // the titles name accounts and folders of every host: each one's latest scan says which words those are
+            foreach (var h in store.Hosts()) if (store.LatestScan(h.Id) is { } sid) red.Add(store.LoadScan(sid)); else red.Know(h.Name, "HOST");
             text = ex.ExplainAsync(Explainer.SummaryTask, new { organisation = "[ORG]", findings = open }, red).GetAwaiter().GetResult();
         }
         else

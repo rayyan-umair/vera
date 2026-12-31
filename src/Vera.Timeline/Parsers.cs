@@ -158,7 +158,7 @@ public static class AuthMessages
                 EventType = failed ? "sudo refused" : "sudo", Detail = $"{m.Groups[1].Value} ran as {m.Groups[5].Value.Trim()}: {m.Groups[6].Value.Trim()} (in {m.Groups[4].Value.Trim()}){(failed ? " — " + m.Groups[2].Value.Trim() : "")}"
             };
         }
-        if (ident == "sshd")
+        if (ident is "sshd" or "sshd-session")   // OpenSSH 9.8 split the per-connection part into sshd-session
         {
             var a = Accepted.Match(msg);
             if (a.Success)
@@ -195,8 +195,10 @@ public static class AuthLogParser
     private static readonly Regex Rfc = new(@"^(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:?\d\d))\s+\S+\s+([\w\-.]+)(?:\[\d+\])?:\s(.*)$", RegexOptions.Compiled);
     private static readonly Regex Bsd = new(@"^(\w{3}\s+\d+\s+\d\d:\d\d:\d\d)\s+\S+\s+([\w\-.]+)(?:\[\d+\])?:\s(.*)$", RegexOptions.Compiled);
 
-    public static List<TimelineEvent> Parse(string hostId, IEnumerable<string> lines, int year)
+    /// <summary>Lines without a year or zone are in the server's local time; a date later than now belongs to last year.</summary>
+    public static List<TimelineEvent> Parse(string hostId, IEnumerable<string> lines, DateTimeOffset now, TimeZoneInfo? zone = null)
     {
+        zone ??= TimeZoneInfo.Local;
         var list = new List<TimelineEvent>();
         foreach (var line in lines)
         {
@@ -207,8 +209,11 @@ public static class AuthLogParser
             {
                 m = Bsd.Match(line);
                 if (!m.Success) continue;
-                if (!DateTime.TryParseExact($"{year} {Regex.Replace(m.Groups[1].Value, @"\s+", " ")}", "yyyy MMM d HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dt)) continue;
-                t = new DateTimeOffset(dt.ToUniversalTime()); ident = m.Groups[2].Value; msg = m.Groups[3].Value;
+                if (!DateTime.TryParseExact($"{now.Year} {Regex.Replace(m.Groups[1].Value, @"\s+", " ")}", "yyyy MMM d HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt)
+                    && !DateTime.TryParseExact($"{now.Year - 1} {Regex.Replace(m.Groups[1].Value, @"\s+", " ")}", "yyyy MMM d HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out dt)) continue;   // Feb 29
+                t = new DateTimeOffset(dt, zone.GetUtcOffset(dt)).ToUniversalTime();
+                if (t > now.AddDays(1)) t = new DateTimeOffset(dt.AddYears(-1), zone.GetUtcOffset(dt.AddYears(-1))).ToUniversalTime();
+                ident = m.Groups[2].Value; msg = m.Groups[3].Value;
             }
             if (AuthMessages.FromMessage(hostId, ident, msg, t, TimelineSource.AuthLog) is { } e) list.Add(e);
         }
@@ -297,7 +302,7 @@ public static class WindowsEventXml
         var sys = x.Root!.Element(Ns + "System")!;
         var id = (int?)sys.Element(Ns + "EventID") ?? 0;
         var time = DateTimeOffset.Parse(sys.Element(Ns + "TimeCreated")!.Attribute("SystemTime")!.Value, CultureInfo.InvariantCulture);
-        var data = x.Root.Element(Ns + "EventData")?.Elements(Ns + "Data").ToDictionary(d => (string?)d.Attribute("Name") ?? "", d => d.Value) ?? new();
+        var data = x.Root.Element(Ns + "EventData")?.Elements(Ns + "Data").GroupBy(d => (string?)d.Attribute("Name") ?? "").ToDictionary(g => g.Key, g => g.First().Value) ?? new();
         var user = $"{data.GetValueOrDefault("SubjectDomainName")}\\{data.GetValueOrDefault("SubjectUserName")}".Trim('\\');
         var obj = data.GetValueOrDefault("ObjectName");
         var proc = data.GetValueOrDefault("ProcessName");
@@ -311,9 +316,12 @@ public static class WindowsEventXml
             _ => ("", "")
         };
         if (type.Length == 0) return null;
+        // in a logon event the subject is the service that asked (often SYSTEM); the account is the target
+        var logon = id is 4624 or 4625;
+        if (logon) user = $"{data.GetValueOrDefault("TargetDomainName")}\\{data.GetValueOrDefault("TargetUserName")}".Trim('\\');
         return new TimelineEvent
         {
-            HostId = hostId, Path = obj, AccountId = data.GetValueOrDefault("SubjectUserSid"), Account = user, Time = time,
+            HostId = hostId, Path = obj, AccountId = data.GetValueOrDefault(logon ? "TargetUserSid" : "SubjectUserSid"), Account = user, Time = time,
             Source = TimelineSource.WindowsSecurityLog, Confidence = Confidence.Exact, EventType = type, Detail = $"Event {id}: {detail}"
         };
     }

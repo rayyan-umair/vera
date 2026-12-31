@@ -1,4 +1,4 @@
-# Builds and publishes a GitHub Release when a version tag is pushed, e.g. `git tag -a v0.4.0 -m "VERA 0.4.0"`.
+# Builds and publishes a GitHub Release when a version tag is pushed, e.g. `git tag -a v0.4.1 -m "VERA 0.4.1"`.
 # A tag with a hyphen (v0.4.0-rc.1) becomes a pre-release.
 name: release
 on:
@@ -42,13 +42,18 @@ jobs:
       - run: sudo bash lab/linux/seed-lab.sh
       - run: dotnet build tests/Vera.Tests -c Release
       - run: sudo -E env "PATH=$PATH" dotnet run --project tests/Vera.Tests -c Release --no-build
+      - run: sudo chown -R "$USER" .   # the tests ran as root
       - name: publish
         shell: bash
         run: |
           v=${{ needs.check.outputs.version }}
           dotnet publish src/Vera.Cli -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -p:Version=${v%%-*} -o out/vera-$v-linux-x64
           cp -r config README.md LICENSE CHANGELOG.md out/vera-$v-linux-x64/
-          mkdir -p dist && tar -C out -czf dist/vera-$v-linux-x64.tar.gz vera-$v-linux-x64
+          dotnet publish src/Vera.App -c Release -r linux-x64 --self-contained -p:Version=${v%%-*} -o out/vera-app-$v-linux-x64
+          cp -r config README.md LICENSE CHANGELOG.md out/vera-app-$v-linux-x64/
+          mkdir -p out/vera-app-$v-linux-x64/cli && cp out/vera-$v-linux-x64/vera out/vera-app-$v-linux-x64/cli/   # the app's setup wizard schedules scans with it
+          mkdir -p dist
+          for d in vera-$v-linux-x64 vera-app-$v-linux-x64; do tar -C out -czf dist/$d.tar.gz $d; done
       - uses: actions/upload-artifact@v7
         with: { name: linux, path: dist/*, if-no-files-found: error }
 

@@ -166,7 +166,7 @@ public static class TimelineParserTests
             "Dec 10 14:22:01 lab sudo:     john : TTY=pts/0 ; PWD=/home/john ; USER=root ; COMMAND=/usr/bin/vim /etc/hosts",
             "2026-12-10T14:25:07.123456+00:00 lab sshd[811]: Accepted publickey for oldtemp from 10.0.0.5 port 50022 ssh2: ED25519 SHA256:abc",
             "Dec 10 14:30:00 lab sshd[812]: Failed password for invalid user admin from 203.0.113.9 port 4444 ssh2",
-        }, 2026);
+        }, new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero), TimeZoneInfo.Utc);
         Assert.Equal(3, auth.Count);
         Assert.Equal("ssh login", auth[1].EventType);
         Assert.Contains("oldtemp", auth[1].Detail);

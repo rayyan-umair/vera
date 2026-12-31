@@ -152,14 +152,14 @@
 
     <!-- Hosts -->
     <DataTemplate DataType="{x:Type vm:HostsVm}">
-      <StackPanel Spacing="16">
+      <ScrollViewer><StackPanel Spacing="16">
         <Border Classes="sheet" Padding="18">
           <StackPanel Spacing="10">
             <TextBlock Classes="kicker" Text="IMPORT A SCAN BUNDLE" />
             <Grid ColumnDefinitions="*,Auto,Auto">
               <TextBox Text="{Binding BundlePath}" Watermark="/path/to/host.vbundle" FontFamily="{StaticResource Mono}" />
-              <Button Grid.Column="1" Classes="primary" Margin="8,0,0,0" Content="Import and analyse" Command="{Binding Import}" />
-              <Button Grid.Column="2" Margin="8,0,0,0" Content="Scan this machine" Command="{Binding ScanHere}" />
+              <Button Grid.Column="1" Classes="primary" Margin="8,0,0,0" Content="Import and analyse" IsEnabled="{Binding Ready}" Command="{Binding Import}" />
+              <Button Grid.Column="2" Margin="8,0,0,0" Content="Scan this machine" IsEnabled="{Binding Ready}" Command="{Binding ScanHere}" />
             </Grid>
             <TextBlock Classes="muted" Text="{Binding Message}" TextWrapping="Wrap" />
             <TextBlock Classes="muted" TextWrapping="Wrap" Text="Remote Linux hosts: vera remote --host user@server --sudo. The collector is copied, run, and removed; only the bundle comes back." />
@@ -179,7 +179,7 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-      </StackPanel>
+      </StackPanel></ScrollViewer>
     </DataTemplate>
 
     <!-- Explorer -->
@@ -189,13 +189,13 @@
           <TreeView ItemsSource="{Binding Roots}" SelectedItem="{Binding Selected}">
             <TreeView.ItemTemplate>
               <TreeDataTemplate ItemsSource="{Binding Children}">
-                <TextBlock Classes="mono" Text="{Binding Name}" Opacity="{Binding Hidden, Converter={x:Static BoolConverters.Not}}" />
+                <TextBlock Classes="mono" Text="{Binding Name}" Opacity="{Binding Opacity}" />
               </TreeDataTemplate>
             </TreeView.ItemTemplate>
           </TreeView>
         </Border>
         <Border Grid.Column="2" Classes="sheet" Padding="20">
-          <StackPanel Spacing="10">
+          <ScrollViewer><StackPanel Spacing="10">
             <SelectableTextBlock Classes="mono" FontSize="15" Text="{Binding Header}" />
             <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto">
               <TextBlock Classes="kicker" Text="OWNER" /><TextBlock Grid.Column="1" Classes="mono" Text="{Binding Owner}" />
@@ -213,7 +213,7 @@
             <ItemsControl ItemsSource="{Binding Entries}">
               <ItemsControl.ItemTemplate><DataTemplate><SelectableTextBlock Classes="mono" Margin="0,2" Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
-          </StackPanel>
+          </StackPanel></ScrollViewer>
         </Border>
       </Grid>
     </DataTemplate>
@@ -266,7 +266,7 @@
           <CheckBox IsChecked="{Binding Network}" Content="Network (through a share)" />
         </StackPanel>
         <Border Grid.Row="1" Classes="sheet" Padding="18">
-          <StackPanel Spacing="8">
+          <ScrollViewer><StackPanel Spacing="8">
             <TextBlock Classes="kicker" Text="EFFECTIVE ACCESS AND WHY" />
             <ItemsControl ItemsSource="{Binding Rights}">
               <ItemsControl.ItemTemplate>
@@ -285,10 +285,10 @@
             <ItemsControl ItemsSource="{Binding Notes}">
               <ItemsControl.ItemTemplate><DataTemplate><TextBlock Classes="muted" Text="{Binding}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
-          </StackPanel>
+          </StackPanel></ScrollViewer>
         </Border>
         <Border Grid.Row="1" Grid.Column="2" Classes="sheet" Padding="18">
-          <StackPanel Spacing="8">
+          <ScrollViewer><StackPanel Spacing="8">
             <TextBlock Classes="kicker" Text="WHO CAN GET IN · ACCESS REVIEW" />
             <ItemsControl ItemsSource="{Binding Who}">
               <ItemsControl.ItemTemplate>
@@ -304,7 +304,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-          </StackPanel>
+          </StackPanel></ScrollViewer>
         </Border>
       </Grid>
     </DataTemplate>
@@ -405,7 +405,7 @@
           <TextBlock Classes="h2" Text="Evidence pack" />
           <TextBlock TextWrapping="Wrap" Text="Executive summary, findings report, control coverage, access review record and scan errors, with CSV and JSON exports, sealed with SHA256SUMS." />
           <TextBox Text="{Binding OutputFolder}" FontFamily="{StaticResource Mono}" />
-          <Button Classes="primary" HorizontalAlignment="Left" Content="Build evidence pack" Command="{Binding Build}" />
+          <Button Classes="primary" HorizontalAlignment="Left" Content="Build evidence pack" IsEnabled="{Binding Ready}" Command="{Binding Build}" />
           <TextBlock Classes="muted" Text="{Binding Message}" TextWrapping="Wrap" />
         </StackPanel>
       </Border>

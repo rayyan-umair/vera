@@ -42,7 +42,7 @@ Score = Impact × Likelihood. Impact comes from the folder's classification: Pub
 
 ## Cannot evaluate is not pass
 
-When a rule's input could not be read (R13 without SeSecurityPrivilege, R12 without shadow access, R04 without the share ACL), it records "cannot evaluate" for that target and raises nothing. A finding whose rule could not evaluate is never marked Verified.
+When a rule's input could not be read (R13 without SeSecurityPrivilege, R12 without shadow access, R04 without the share ACL), it records "cannot evaluate" for that target and raises nothing. A finding whose rule could not evaluate is never marked Verified. Nor is one that a baseline entry, a policy setting or a lower classification now hides: it is closed as "not a fix".
 
 ## Remediation
 

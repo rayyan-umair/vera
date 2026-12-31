@@ -113,6 +113,12 @@ internal static class Win32
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct LOCALGROUP_MEMBERS_INFO_2 { public nint sid; public int sidusage; public string domainandname; }
     public const uint UF_ACCOUNTDISABLE = 0x2, UF_LOCKOUT = 0x10;
 
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool LookupAccountSidW(string? system, byte[] sid, [Out] char[] name, ref int cchName, [Out] char[] domain, ref int cchDomain, out int use);
+    public const int ERROR_NONE_MAPPED = 1332, ERROR_FILE_NOT_FOUND = 2;
+    /// <summary>Content is not on this disk (OneDrive, archive tiers): reading it would download it.</summary>
+    public const uint FILE_ATTRIBUTE_OFFLINE = 0x1000, FILE_ATTRIBUTE_RECALL_ON_OPEN = 0x40000, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS = 0x400000;
+
     // audit policy
     [StructLayout(LayoutKind.Sequential)] public struct AUDIT_POLICY_INFORMATION { public Guid SubCategory; public uint AuditingInformation; public Guid Category; }
     // AuditQuerySystemPolicy returns BOOLEAN (one byte), not BOOL

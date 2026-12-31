@@ -181,7 +181,9 @@ public static class LifecycleTests
         reg.MarkRemediated(f.Id, "a", T0.AddHours(2));
         Analyzer.Analyze(WindowsLab.Build(2), reg, WindowsLab.Tags(T0), new RulesConfig(), new Baseline(), null, T0.AddHours(3));
         reg.Close(f.Id, "a", T0.AddHours(4));
-        Analyzer.Analyze(WindowsLab.Build(1), reg, WindowsLab.Tags(T0), new RulesConfig(), new Baseline(), null, T0.AddHours(5));
+        var later = WindowsLab.Build(1);
+        later.Scan.Id += "-again";   // a new scan of a machine where the problem came back, not the first scan analysed twice
+        Analyzer.Analyze(later, reg, WindowsLab.Tags(T0), new RulesConfig(), new Baseline(), null, T0.AddHours(5));
         Assert.Equal(FindingStatus.Reopened, f.Status);
     }
 
