@@ -11,9 +11,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="11.2.3" />
-    <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
+    <PackageReference Include="Avalonia" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
     <!-- Avalonia 11.2.3 brings Tmds.DBus.Protocol 0.20.0 (Linux desktop integration), which has CVE-2026-39959 /
          GHSA-xrw6-gwf8-vvr9. 0.21.3 is the patched release of the 0.21 line. Remove this line once Avalonia itself requires it. -->
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
